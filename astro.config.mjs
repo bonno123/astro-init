@@ -20,9 +20,11 @@ export default defineConfig({
   redirects: {
     '/about': '/',
     '/resume': '/#declared',
-    '/services': '/#declared',
+    '/services': '/#say-hi',
     '/projects': '/#building',
     '/contact': '/#say-hi',
+    '/writing': '/#writing',
+    '/blog': '/#writing',
     '/lab': '/',
     '/playground': '/',
     '/worker': '/',

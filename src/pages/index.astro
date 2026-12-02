@@ -11,28 +11,29 @@ import {
   currently,
   visibleMoney as vm,
   bardhamanConnect as bc,
+  soFar,
   sketches,
-  toolbox,
-  asks,
   declared,
 } from "~/data/home";
+import { essays, minutes, monthYear } from "~/utils/writing";
 
-const [before, after] = currently.text.split("{bc}");
-const taglineLines = site.tagline.split(/(?<=\.)\s+/);
-const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURIComponent(subject)}`;
+const currentlyText = site.openToWork ? `${currently.openLine} ${currently.text}` : currently.text;
+const [before, after] = currentlyText.split("{bc}");
+const posts = await essays();
+const [latest, ...older] = posts;
 ---
 
 <QuietLayout
   bare
   title={`${site.name} · ${site.role.toLowerCase()}`}
-  metaDescription={`${site.name}, ${site.role.toLowerCase()} in Bardhaman, West Bengal. Frontend by habit, the rest by need, now with AI. On VisibleMoney since 2021.`}
+  metaDescription={`${site.name} makes websites and apps from Bardhaman, West Bengal. Since 2021, mostly for VisibleMoney, on the idea that trust should come with evidence.`}
 >
-  <ContourField class="hero" place={site.place} coords={site.coords} timeZone={site.timeZone}>
+  <ContourField class="hero" place={site.place} timeZone={site.timeZone}>
     <header class="top">
       <a href="/" class="mono home" aria-current="page">{site.domain}</a>
       <nav aria-label="Sections" class="nav">
         <a href="#work">work</a>
-        <a href="#building">building</a>
+        {latest && <a href="#writing">writing</a>}
         <a href="#say-hi">say hi</a>
       </nav>
       <div class="switches">
@@ -47,14 +48,12 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
       </div>
     </header>
     <div class="intro">
-      <p class="kicker">{site.role} · freelance</p>
+      <p class="kicker">{site.kicker}</p>
       <h1><span class="name">{site.name}</span></h1>
-      <p class="tagline">
-        {taglineLines.map((line, i) => <span class:list={["line", { first: i === 0 }]}>{line}</span>)}
-      </p>
+      <p class="tagline"><span class="bn" lang="bn">{site.tagline.bn}</span>{site.tagline.rest}</p>
       <div class="intro-foot">
-        {site.availability && (
-          <a class="avail" href="#say-hi" data-say-hi><span class="dot" aria-hidden="true"></span>{site.availability} <span aria-hidden="true">→</span></a>
+        {site.openToWork && (
+          <a class="avail" href="#say-hi" data-say-hi><span class="dot" aria-hidden="true"></span>open to new work <span aria-hidden="true">→</span></a>
         )}
         <p class="meta fig">fig. 0 — {site.place}, in contour lines</p>
       </div>
@@ -62,8 +61,8 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
   </ContourField>
 
   <main id="main">
-    <Section label={`Currently · ${currently.month.toLowerCase()}`}>
-      <p class="big">{before}<span class="accent">Bardhaman Connect</span>{after}</p>
+    <Section label="Now" note={currently.month.toLowerCase()}>
+      <p class="big">{before}{after !== undefined && <span class="accent">Bardhaman Connect</span>}{after}</p>
     </Section>
 
     <Section id="work" label="Work" note={vm.years}>
@@ -72,15 +71,6 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
         <span class="quote accent">“{vm.quote}”</span>
       </div>
       <p class="body-text">{vm.body}</p>
-      <dl class="stats">
-        {vm.stats.map((s) => (
-          <div>
-            <dt class="meta">{s.label}</dt>
-            <dd class="mono">{s.n}</dd>
-          </div>
-        ))}
-      </dl>
-      <span class="meta">{vm.stack}</span>
 
       <div class="around">
         <span class="label">Around it</span>
@@ -101,31 +91,43 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
     <Section id="building" label="Building" note={bc.status}>
       <h3>{bc.name}</h3>
       <p class="body-text">{bc.body}</p>
-      <dl class="stats">
-        {bc.stats.map((s) => (
-          <div>
-            <dt class="meta">{s.label}</dt>
-            <dd class="mono">{s.n}</dd>
-          </div>
-        ))}
-      </dl>
-      <p class="body-text small">{bc.detail}</p>
-      <span class="meta">{bc.stack}</span>
     </Section>
 
-    <Section id="toolbox" label="Toolbox" note="grouped, not ranked">
-      <dl class="kv">
-        {toolbox.map((t) => (
-          <div>
-            <dt class="meta">{t.k}</dt>
-            <dd>{t.v}</dd>
-          </div>
+    <Section id="so-far" label="So far">
+      <ol class="years">
+        {soFar.map((r) => (
+          <li>
+            <span class="meta">{r.year}</span>
+            <span>{r.line}</span>
+          </li>
         ))}
-      </dl>
+      </ol>
     </Section>
+
+    {latest && (
+      <Section id="writing" label="Writing" note="essays, slowly">
+        <div class="writing">
+          <a class="latest" href={`/writing/${latest.id}/`}>
+            <span class="meta accent">latest{latest.data.draft && " · draft"}</span>
+            <span class="latest-title">{latest.data.title}</span>
+            <span class="latest-dek">{latest.data.dek}</span>
+            <span class="meta">{monthYear(latest.data.date)} · {minutes(latest)} min · read →</span>
+          </a>
+          {older.length > 0 && (
+            <div class="essay-list">
+              {older.map((e) => (
+                <a class="essay" href={`/writing/${e.id}/`}>
+                  <span class="essay-title">{e.data.title}</span>
+                  <span class="meta">{e.data.draft ? "draft" : monthYear(e.data.date)} →</span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      </Section>
+    )}
 
     <Section label="Sketches" note="as they are">
-      <p class="body-text small">Small things I tried when I had the time. Most are as finished as they'll get.</p>
       <ul class="index">
         {sketches.map((m) => (
           <li class="index-row">
@@ -137,27 +139,23 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
       </ul>
     </Section>
 
-    <Section id="ask" label="Ask me about">
-      <div class="asks">
-        {asks.map((a) => <a class="ask" href={mail(`About ${a}`)}>{a}</a>)}
-      </div>
-      <p class="meta">each one opens an email with the subject filled in</p>
-    </Section>
-
-    <Section id="declared" label="Declared" note="full transparency">
+    <Section id="declared" label="Declared">
       <div class="declared">
         <dl class="kv">
           {declared.map((d) => (
             <div>
               <dt class="meta">{d.k}</dt>
-              <dd>{d.v}</dd>
+              <dd>
+                {d.v}
+                {d.link && <> · <a href={d.link.href} rel="noopener" target="_blank">{d.link.label} ↗</a></>}
+              </dd>
             </div>
           ))}
         </dl>
       </div>
     </Section>
 
-    <Section id="say-hi" label="Say hi" note={`replies within ${site.replyWithinDays} days`}>
+    <Section id="say-hi" label="Say hi">
       <SayHi
         client:idle
         contactEmail={site.email}
@@ -165,6 +163,9 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
         timeZone={site.timeZone}
         replyWithinDays={site.replyWithinDays}
       />
+      <div class="links">
+        <a href={site.links.github} rel="noopener" target="_blank">github ↗</a>
+      </div>
     </Section>
 
     <Section id="book" label="Visitors' book" note="leave a mark ✎" last>
@@ -175,7 +176,7 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
   <!-- Phone-only section links. Shown once the hero is gone, hidden at the footer. -->
   <nav class="dock" aria-label="Jump to" data-dock hidden>
     <a href="#work">work</a>
-    <a href="#building">building</a>
+    {latest ? <a href="#writing">writing</a> : <a href="#building">building</a>}
     <a href="#say-hi" data-say-hi class="hi"><span class="dot" aria-hidden="true"></span>say hi</a>
   </nav>
 
@@ -436,8 +437,6 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
   }
 
   .tagline {
-    display: flex;
-    flex-direction: column;
     max-width: 36ch;
     font-size: clamp(19px, 2.4vw, 28px);
     line-height: 1.35;
@@ -445,11 +444,7 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
     color: var(--ink-soft);
   }
 
-  .tagline .line {
-    text-wrap: balance;
-  }
-
-  .tagline .first {
+  .tagline .bn {
     color: var(--ink);
   }
 
@@ -547,7 +542,7 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
 
   @media (min-width: 900px) {
     .body-text {
-      font-size: 18px;
+      font-size: 17px;
     }
   }
 
@@ -555,29 +550,94 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
     font-size: 15px;
   }
 
-  .stats {
-    margin: 0;
+  .writing {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-block: 1px solid var(--line);
+    gap: 32px;
   }
 
-  .stats div {
+  @media (min-width: 900px) {
+    .writing {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      gap: 48px;
+    }
+  }
+
+  .latest {
     display: flex;
-    flex-direction: column-reverse;
-    gap: 4px;
-    padding: 14px 0;
+    flex-direction: column;
+    gap: 10px;
+    text-decoration: none;
   }
 
-  .stats dt {
-    font-size: 10px;
-    letter-spacing: 0.06em;
+  .latest-title {
+    font-family: var(--font-serif);
+    font-size: clamp(28px, 3vw, 38px);
+    line-height: 1.12;
+    color: var(--ink);
   }
 
-  .stats dd {
+  .latest-dek {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 18px;
+    line-height: 1.5;
+    font-weight: 300;
+    color: var(--ink-body);
+  }
+
+  .latest:hover .latest-title {
+    color: var(--accent);
+  }
+
+  .essay-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .essay {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 14px;
+    padding: 18px 0;
+    border-top: 1px solid var(--line);
+    align-items: baseline;
+    text-decoration: none;
+  }
+
+  .essay:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .essay-title {
+    font-family: var(--font-serif);
+    font-size: 19px;
+    color: var(--ink);
+  }
+
+  .essay:hover .essay-title {
+    color: var(--accent);
+  }
+
+  .years {
+    list-style: none;
     margin: 0;
-    font-size: clamp(22px, 2.4vw, 30px);
-    font-variant-numeric: tabular-nums;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 16px;
+    color: var(--ink-body);
+  }
+
+  .years li {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: baseline;
+  }
+
+  .years li:last-child {
+    color: var(--muted);
   }
 
   .around {
@@ -706,28 +766,6 @@ const mail = (subject: string) => `mailto:${site.email}?subject=${encodeURICompo
       grid-template-columns: 210px minmax(0, 1fr);
       column-gap: 20px;
     }
-  }
-
-  .asks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .ask {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 16px;
-    border: 1px solid var(--line-strong);
-    border-radius: 20px;
-    font-size: 14px;
-    color: var(--ink-body);
-    text-decoration: none;
-  }
-
-  .ask:hover {
-    border-color: var(--accent);
   }
 
   .declared {

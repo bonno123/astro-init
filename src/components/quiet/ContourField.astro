@@ -21,7 +21,8 @@
 interface Props {
   class?: string;
   place: string;
-  coords: string;
+  /** Optional; the home page leaves it out so only the town is named. */
+  coords?: string;
   timeZone: string;
 }
 const { class: className, place, coords, timeZone } = Astro.props;
@@ -32,7 +33,7 @@ const { class: className, place, coords, timeZone } = Astro.props;
   <div class="mark" aria-hidden="true">
     <span class="tag">
       <span class="name">{place}</span>
-      <span class="coords">{coords}</span>
+      {coords && <span class="coords">{coords}</span>}
       <span class="clock" data-clock></span>
     </span>
   </div>
