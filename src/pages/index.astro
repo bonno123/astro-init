@@ -76,9 +76,9 @@ const [latest, ...older] = posts;
         <figcaption class="label">Who can look</figcaption>
         <ol>
           {vm.levels.map((l, i) => (
-            <li style={`--i: ${i}; --step: ${(i + 1) / vm.levels.length}`}>
-              <span class="bar" aria-hidden="true"></span>
-              <span class="meta">{l}</span>
+            <li class={`tone-${l.tone}`} style={`--i: ${i}`}>
+              <span class="chip">{l.chip}</span>
+              <span class="meta">{l.line}</span>
             </li>
           ))}
         </ol>
@@ -664,8 +664,11 @@ const [latest, ...older] = posts;
   }
 
   /*
-   * Their four transparency levels as a scale: each bar is a little brighter
-   * than the last. On hover the whole scale lights up, left to right.
+   * Their four transparency levels as the app's status chips: the app's pill
+   * (2em, 12px/500, a tint of the colour with the colour as ink), turned for a
+   * dark page and without the icons. Under each chip the plain words sit where
+   * the app's table puts "147 records". On hover the chips take the app's
+   * bordered look, one after another, left to right.
    */
   .levels {
     margin: 6px 0 16px;
@@ -682,44 +685,49 @@ const [latest, ...older] = posts;
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px 14px;
-  }
-
-  @media (min-width: 560px) {
-    .levels ol {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 22px;
   }
 
   .levels li {
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    align-items: flex-start;
+    gap: 7px;
   }
 
-  .levels .bar {
-    height: 2px;
-    border-radius: 1px;
-    background: var(--accent);
-    opacity: calc(0.12 + var(--step) * 0.88);
+  /* The app's four chip colours, darkened to sit on --bg. */
+  .tone-negative { --hue: 0 72% 62%; --tone-ink: hsl(0 80% 76%); }
+  .tone-warning { --hue: 44 88% 58%; --tone-ink: hsl(44 90% 68%); }
+  .tone-info { --hue: 213 88% 58%; --tone-ink: hsl(213 90% 78%); }
+  .tone-positive { --hue: 135 55% 46%; --tone-ink: hsl(135 50% 70%); }
+
+  .levels .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 2em;
+    padding: 0.1em 0.75em;
+    border-radius: 1em;
+    border: 1px solid transparent;
+    background: hsl(var(--hue) / 0.14);
+    color: var(--tone-ink);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
     transition:
-      opacity 0.4s ease calc(var(--i) * 90ms),
-      box-shadow 0.4s ease calc(var(--i) * 90ms);
+      border-color 0.4s ease calc(var(--i) * 90ms),
+      background-color 0.4s ease calc(var(--i) * 90ms);
   }
 
   .levels .meta {
     transition: color 0.4s ease calc(var(--i) * 90ms);
   }
 
-  .levels li:last-child .meta {
-    color: var(--ink-soft);
-  }
-
-  .levels:hover .bar {
-    opacity: 1;
-    box-shadow: 0 0 6px 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  .levels:hover .chip {
+    border-color: hsl(var(--hue) / 0.5);
+    background: hsl(var(--hue) / 0.2);
   }
 
   .levels:hover .meta {
@@ -727,7 +735,7 @@ const [latest, ...older] = posts;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .levels .bar,
+    .levels .chip,
     .levels .meta {
       transition: none;
     }

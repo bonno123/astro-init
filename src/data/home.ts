@@ -53,10 +53,16 @@ export const visibleMoney = {
   site: "https://visiblemoney.org",
   body: "Saying you’re honest is easy; showing it is harder. VisibleMoney lets people declare what they own and open it to checking, on their own terms. Peter Boško started it in Slovakia; I work on the app from India.",
   /**
-   * Their four transparency levels, least to most open. Drawn as a small
-   * scale that gets brighter to the right.
+   * Their four transparency levels, least to most open, drawn as the app's
+   * status chips: `chip` is the app's own label, `tone` its chip colour, and
+   * `line` the plain words under it (where the app shows "147 records").
    */
-  levels: ["nobody", "only if you agree", "an auditor you trust", "anyone"],
+  levels: [
+    { chip: "No transparency", tone: "negative", line: "nobody" },
+    { chip: "Transparency after request", tone: "warning", line: "only if you agree" },
+    { chip: "Public auditor", tone: "info", line: "an auditor you trust" },
+    { chip: "Full transparency", tone: "positive", line: "anyone" },
+  ] as { chip: string; tone: "negative" | "warning" | "info" | "positive"; line: string }[],
   /** Where the books sit on their site. */
   books: "https://visiblemoney.org/#author",
   /**
