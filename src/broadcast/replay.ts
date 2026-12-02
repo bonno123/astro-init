@@ -1,4 +1,4 @@
-// The power button by ধীরে: plays a broadcast whenever the visitor wants one,
+// The power button in the header: plays a broadcast whenever the visitor wants one,
 // live or not, and switches it on like an old TV. This file loads with the
 // page, so it stays small: the overlay and the shader load on the first press
 // (or as the pointer comes near it).

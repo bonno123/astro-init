@@ -62,15 +62,15 @@ const ogImage = new URL("/og.jpg", Astro.site).href;
 
     <slot name="head" />
 
-    <!-- Apply quiet mode before first paint so nothing flickers. A device that
-         asks for reduced motion starts quiet until the visitor chooses either way. -->
+    <!-- Apply quiet mode before first paint so nothing flickers. Only the
+         visitor's own choice turns it on; reduced motion is handled where the
+         motion is (the shader slows to a drift, transitions follow the setting). -->
     <script is:inline>
       var q = null;
       try {
         q = localStorage.getItem("quiet");
       } catch (e) {}
-      if (q === "1" || (q === null && matchMedia("(prefers-reduced-motion: reduce)").matches))
-        document.documentElement.dataset.quiet = "";
+      if (q === "1") document.documentElement.dataset.quiet = "";
     </script>
 
     {

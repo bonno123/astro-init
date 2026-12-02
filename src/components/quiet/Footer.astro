@@ -54,9 +54,9 @@ const builtLabel = new Intl.DateTimeFormat("en-GB", { month: "short", year: "num
       days <= 0 ? "last touched today" : days === 1 ? "last touched yesterday" : `last touched ${days} days ago`;
   });
 
-  // Quiet mode: stops the shader and all motion, remembered on this device (a
-  // reduced-motion device starts with it on until the visitor chooses).
-  // Every [data-quiet-toggle] (the header's ধীরে, this footer button) is one switch.
+  // Quiet mode: stops the shader and all motion, remembered on this device.
+  // Off unless the visitor turns it on; a reduced-motion device still gets the
+  // gentler motion its setting asks for, without a switch.
   const root = document.documentElement;
   const toggles = document.querySelectorAll<HTMLButtonElement>("[data-quiet-toggle]");
   const sync = () => {
