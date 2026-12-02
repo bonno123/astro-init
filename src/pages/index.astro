@@ -68,23 +68,35 @@ const [latest, ...older] = posts;
     <Section id="work" label="Work" note={vm.years}>
       <div class="title">
         <h3>{vm.name}</h3>
-        <span class="quote accent">“{vm.quote}”</span>
+        <a class="quote accent" href={vm.site} rel="noopener" target="_blank" title="visiblemoney.org">“{vm.quote}”</a>
       </div>
       <p class="body-text">{vm.body}</p>
 
-      <div class="around">
+      <figure class="levels" aria-label="Who can look at a declaration">
+        <figcaption class="label">Who can look</figcaption>
+        <ol>
+          {vm.levels.map((l, i) => (
+            <li style={`--i: ${i}; --step: ${(i + 1) / vm.levels.length}`}>
+              <span class="bar" aria-hidden="true"></span>
+              <span class="meta">{l}</span>
+            </li>
+          ))}
+        </ol>
+      </figure>
+
+      <div class:list={["around", { "no-year": !vm.around.some((r) => r.year) }]}>
         <span class="label">Around it</span>
         {vm.around.map((r) => (
-          <div class="around-row">
-            <span class="meta">{r.year}</span>
+          <a class="around-row" href={vm.books} rel="noopener" target="_blank" title="read it at visiblemoney.org">
+            {vm.around.some((r) => r.year) && <span class="meta">{r.year}</span>}
             <span class="around-name">{r.name}</span>
             <span class="around-line">{r.line}</span>
             {r.role && <span class="meta around-role">{r.role}</span>}
-          </div>
+          </a>
         ))}
       </div>
       <div class="links">
-        {vm.links.map((l) => <a href={l.href} rel="noopener" target="_blank">{l.label} ↗</a>)}
+        <a href={vm.app.href} rel="noopener" target="_blank">{vm.app.label} ↗</a>
       </div>
     </Section>
 
@@ -127,17 +139,19 @@ const [latest, ...older] = posts;
       </Section>
     )}
 
-    <Section label="Sketches" note="as they are">
-      <ul class="index">
-        {sketches.map((m) => (
-          <li class="index-row">
-            <span class="meta">{m.year}</span>
-            <span class="index-name">{m.name}</span>
-            <span class="index-line">{m.line}</span>
-          </li>
-        ))}
-      </ul>
-    </Section>
+    {site.showSketches && (
+      <Section label="Sketches" note="as they are">
+        <ul class="index">
+          {sketches.map((m) => (
+            <li class="index-row">
+              <span class="meta">{m.year}</span>
+              <span class="index-name">{m.name}</span>
+              <span class="index-line">{m.line}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    )}
 
     <Section id="declared" label="Declared">
       <div class="declared">
@@ -147,7 +161,9 @@ const [latest, ...older] = posts;
               <dt class="meta">{d.k}</dt>
               <dd>
                 {d.v}
-                {d.link && <> · <a href={d.link.href} rel="noopener" target="_blank">{d.link.label} ↗</a></>}
+                {d.links?.map((l, i) => (
+                  <>{(i > 0 || d.v) && " · "}<a href={l.href} rel="noopener" target="_blank">{l.label} ↗</a></>
+                ))}
               </dd>
             </div>
           ))}
@@ -163,9 +179,6 @@ const [latest, ...older] = posts;
         timeZone={site.timeZone}
         replyWithinDays={site.replyWithinDays}
       />
-      <div class="links">
-        <a href={site.links.github} rel="noopener" target="_blank">github ↗</a>
-      </div>
     </Section>
 
     <Section id="book" label="Visitors' book" note="leave a mark ✎" last>
@@ -531,6 +544,16 @@ const [latest, ...older] = posts;
     font-family: var(--font-serif);
     font-style: italic;
     font-size: 17px;
+    align-self: flex-start;
+    text-decoration: underline dotted transparent;
+    text-underline-offset: 4px;
+    transition: text-decoration-color 0.2s;
+  }
+
+  /* The quote is the link to their site: no arrow, a dotted line on hover. */
+  .quote:hover,
+  .quote:focus-visible {
+    text-decoration-color: currentColor;
   }
 
   .body-text {
@@ -640,6 +663,76 @@ const [latest, ...older] = posts;
     color: var(--muted);
   }
 
+  /*
+   * Their four transparency levels as a scale: each bar is a little brighter
+   * than the last. On hover the whole scale lights up, left to right.
+   */
+  .levels {
+    margin: 6px 0 16px;
+    max-width: 62ch;
+  }
+
+  .levels .label {
+    font-size: 10px;
+    display: block;
+    padding-bottom: 12px;
+  }
+
+  .levels ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 14px;
+  }
+
+  @media (min-width: 560px) {
+    .levels ol {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .levels li {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .levels .bar {
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    opacity: calc(0.12 + var(--step) * 0.88);
+    transition:
+      opacity 0.4s ease calc(var(--i) * 90ms),
+      box-shadow 0.4s ease calc(var(--i) * 90ms);
+  }
+
+  .levels .meta {
+    transition: color 0.4s ease calc(var(--i) * 90ms);
+  }
+
+  .levels li:last-child .meta {
+    color: var(--ink-soft);
+  }
+
+  .levels:hover .bar {
+    opacity: 1;
+    box-shadow: 0 0 6px 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .levels:hover .meta {
+    color: var(--ink-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .levels .bar,
+    .levels .meta {
+      transition: none;
+    }
+  }
+
   .around {
     display: flex;
     flex-direction: column;
@@ -661,8 +754,23 @@ const [latest, ...older] = posts;
     align-items: baseline;
   }
 
+  a.around-row {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .around-row:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+
   .around-name {
     font-size: 16px;
+    transition: color 0.2s;
+  }
+
+  .around-row:hover .around-name,
+  .around-row:focus-visible .around-name {
+    color: var(--accent);
   }
 
   .around-line,
@@ -676,13 +784,27 @@ const [latest, ...older] = posts;
     color: var(--muted);
   }
 
+  .no-year .around-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .no-year .around-line,
+  .no-year .around-role {
+    grid-column: 1;
+  }
+
   @media (min-width: 900px) {
     .around-row {
       grid-template-columns: 56px minmax(0, 1.1fr) minmax(0, 2fr) 160px;
       column-gap: 20px;
     }
+    .no-year .around-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
     .around-line,
-    .around-role {
+    .around-role,
+    .no-year .around-line,
+    .no-year .around-role {
       grid-column: auto;
     }
   }

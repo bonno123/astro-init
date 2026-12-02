@@ -20,6 +20,8 @@ export const site = {
    * the "Now" line with it.
    */
   openToWork: true,
+  /** Shows the Sketches list. False hides it; the list below stays as is. */
+  showSketches: false,
   domain: "avikb.dev",
   kicker: "websites & apps",
   /** Shown under the name: the Bangla word, then the rest of the line. */
@@ -47,19 +49,32 @@ export const visibleMoney = {
   years: "since 2021",
   name: "VisibleMoney",
   quote: "Trust deserves evidence.",
-  body: "People declare what they own, and let others check it. I built most of the web side.",
+  /** The quote quietly links here: the evidence is on their site. */
+  site: "https://visiblemoney.org",
+  body: "Saying you’re honest is easy; showing it is harder. VisibleMoney lets people declare what they own and open it to checking, on their own terms. Peter Boško started it in Slovakia; I work on the app from India.",
+  /**
+   * Their four transparency levels, least to most open. Drawn as a small
+   * scale that gets brighter to the right.
+   */
+  levels: ["nobody", "only if you agree", "an auditor you trust", "anyone"],
+  /** Where the books sit on their site. */
+  books: "https://visiblemoney.org/#author",
+  /**
+   * The founder's books. Each row links to `books`, where the PDFs are.
+   * `year` and `role` are optional; the year column only shows if a row has one.
+   */
   around: [
     {
-      year: "2026",
-      name: "Enroute to a Better Society",
-      line: "The founder’s book, from Slovak into English.",
-      role: "English edition" as string | null,
+      name: "Rethinking Society",
+      line: "How the idea of VisibleMoney came about, in the founder’s words.",
     },
-  ],
-  links: [
-    { label: "visiblemoney.org", href: "https://visiblemoney.org" },
-    { label: "try the app", href: "https://app.visiblemoney.org" },
-  ],
+    {
+      name: "The Chronicles of Elarion",
+      line: "The same idea as a novel. Money kept out of sight, on two worlds.",
+    },
+  ] as { name: string; line: string; year?: string; role?: string }[],
+  /** The one link shown plainly. */
+  app: { label: "try the app", href: "https://app.visiblemoney.org" },
 };
 
 export const bardhamanConnect = {
@@ -88,12 +103,15 @@ export const sketches: { year: string; name: string; line: string }[] = [
   { year: "2017", name: "Algorithms", line: "The oldest folder I still open." },
 ];
 
-/** Short on purpose: who I work for, and what I studied. */
-export const declared: { k: string; v: string; link?: { label: string; href: string } }[] = [
+/** Short on purpose: who I work for, what I studied, and where else I am. */
+export const declared: { k: string; v?: string; links?: { label: string; href: string }[] }[] = [
   { k: "WORK", v: "mostly for VisibleMoney" },
+  { k: "STUDIED", v: "computer science, B.Tech & M.Tech" },
   {
-    k: "STUDIED",
-    v: "CS, B.Tech & M.Tech · both projects in AI",
-    ...(site.links.kaggle ? { link: { label: "kaggle", href: site.links.kaggle } } : {}),
+    k: "ELSEWHERE",
+    links: [
+      { label: "github", href: site.links.github },
+      ...(site.links.kaggle ? [{ label: "kaggle", href: site.links.kaggle }] : []),
+    ],
   },
 ];
