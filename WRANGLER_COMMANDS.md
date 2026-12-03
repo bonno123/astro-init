@@ -26,6 +26,16 @@ These are set with `npx wrangler secret put <NAME>`. Never put them in `wrangler
 
 For `wrangler dev`, put the same names in `.dev.vars` (git-ignored). Wrangler needs Node 22.12 or newer.
 
+### Admin pages locally
+
+```sh
+yarn dev:api          # the Worker on http://localhost:8787, with a local D1
+yarn dev              # the site; .env.local points it at :8787
+yarn db:pull-books    # optional: copy the Binance books from production into the local D1
+```
+
+`.dev.vars` sets `ADMIN_API_TOKEN=local`, and in dev the admin page starts with that token filled in, so it's just "load". Saving there only changes the local D1. To use production data instead, set `PUBLIC_API_ENDPOINT` in `.env.local` to the workers.dev URL and paste the real token.
+
 `BINANCE_LIMITER` in `wrangler.toml` limits `/api/binance/*` to 20 requests a minute per IP.
 
 ## Binance view (`/v/`)
@@ -62,7 +72,7 @@ Three tables sit beside the balances:
 
 - `binance_activity`: what moved in and out, as Binance recorded it. The cron adds new rows from: transfers with the main account, deposits, withdrawals, converts, and spot trades against USDT for any asset held or seen before. Rows are only ever added. Each move in or out gets its value in USDT and its size in BTC at the minute it moved, filled in by a later run if the price couldn't be fetched.
 - `binance_contributions`: who paid how many rupees for each move in (or got how many for a move out). Binance can't tell this: the purchase happens on the main account, which the sub-account's key can't see.
-- `binance_holders`: the people, and their usual share (4 and 1), which only fills in the form.
+- `binance_holders`: the people. Its `share` column is left over from the old fixed 4:1 split and nothing reads it.
 
 **Ownership** comes from who paid. Each move's BTC is split between the people who paid for it, in proportion to their rupees. A person's part of the account is the BTC they paid for, out of all the BTC paid for. So someone who buys in later doesn't share in gains made before, and fees or interest on the account are shared in the same parts. A move nobody is recorded as paying for shows on `/v/` as "Not split yet".
 
@@ -70,7 +80,7 @@ Three tables sit beside the balances:
 
 1. Buy on the main account and transfer the coins to the sub-account.
 2. Open `https://avikb.dev/admin/binance/`, load it with `ADMIN_API_TOKEN`, and press "check Binance now" (or wait for the cron, up to 30 minutes).
-3. Press "split" on the new move, type the total paid (it fills in the usual shares), change anyone's amount if they paid differently, and save.
+3. Press "split" on the new move, type the rupees each person paid (leave out anyone who didn't), and save.
 
 The `/v/` page then leads with the BTC held, then "where the money went" (paid, lost buying, market since, worth now), each holder's part, and every move with who paid for it. Holders are added or removed on the same admin page. Someone who has paid for a move can't be removed until they're taken out of its split. The names live only in D1, never in a committed file, since the repo is public.
 

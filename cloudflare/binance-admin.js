@@ -2,12 +2,12 @@
 //
 //   GET  /api/admin/binance                  holders, and every move in or out with who paid for it
 //   POST /api/admin/binance/split            { activityId, split: [{ holder, inr }] }  replaces it; [] clears it
-//   POST /api/admin/binance/holder           { name, share }  adds a holder, or changes their usual share
+//   POST /api/admin/binance/holder           { name }  adds a holder
 //   POST /api/admin/binance/holder/delete    { name }  only while they've paid for nothing
 //   POST /api/admin/binance/sync             asks Binance for new moves now, instead of waiting for the cron
 //
 // Ownership comes from the splits: a move's coins go to the people who paid for
-// it, in proportion to their rupees. The usual share only fills in the form.
+// it, in proportion to their rupees. binance_holders.share is no longer used.
 
 import { syncBooks } from "./binance.js";
 
@@ -41,7 +41,7 @@ function rupees(v) {
 
 async function books(env) {
   const [holders, moves, split] = await env.DB.batch([
-    env.DB.prepare("SELECT name, share, since FROM binance_holders ORDER BY share DESC, name"),
+    env.DB.prepare("SELECT name, since FROM binance_holders ORDER BY since, name"),
     env.DB.prepare(
       "SELECT id, kind, at, asset, amount, usdt, btc, note FROM binance_activity WHERE kind IN ('in', 'out') ORDER BY at DESC",
     ),
@@ -111,14 +111,10 @@ export async function handleBinanceAdmin(request, env, url, cors) {
 
   if (path === "/api/admin/binance/holder") {
     const name = cleanName(body?.name);
-    const share = Number(body?.share);
     if (!name) return json({ error: "Give a name." }, 400, cors);
-    if (!Number.isFinite(share) || share <= 0 || share > 1000) return json({ error: "The usual share is a number above 0, like 4 or 1." }, 400, cors);
-    await env.DB.prepare(
-      `INSERT INTO binance_holders (name, share, since) VALUES (?, ?, date('now'))
-       ON CONFLICT (name) DO UPDATE SET share = excluded.share`,
-    )
-      .bind(name, share)
+    // share is a leftover NOT NULL column from the old fixed split; nothing reads it.
+    await env.DB.prepare("INSERT INTO binance_holders (name, share, since) VALUES (?, 1, date('now')) ON CONFLICT (name) DO NOTHING")
+      .bind(name)
       .run();
     return json(await books(env), 200, cors);
   }

@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from "vue";
 import { api } from "~/utils/api";
 
-type Holder = { name: string; share: number; since: string };
+type Holder = { name: string; since: string };
 type Move = {
   id: string;
   kind: "in" | "out";
@@ -16,8 +16,9 @@ type Move = {
 };
 type Books = { holders: Holder[]; moves: Move[] };
 
-/** Kept in memory only: a token in localStorage could be read by any script on the site. */
-const token = ref("");
+/** Kept in memory only: a token in localStorage could be read by any script on the site.
+ *  In dev it starts as "local", the ADMIN_API_TOKEN in .dev.vars for `yarn dev:api`. */
+const token = ref(import.meta.env.DEV ? "local" : "");
 const holders = ref<Holder[]>([]);
 const moves = ref<Move[]>([]);
 const loaded = ref(false);
@@ -25,13 +26,12 @@ const busy = ref("");
 const error = ref("");
 const note = ref("");
 
-// The split being edited: rupees per holder, as typed.
+// The split being edited: rupees per holder, as typed. Vue turns what's typed
+// into a number <input type="number">, so read these through amount(), never as strings.
 const editing = ref<string | null>(null);
-const total = ref("");
-const draft = reactive<Record<string, string>>({});
+const draft = reactive<Record<string, string | number>>({});
 
-const newHolder = reactive({ name: "", share: "" });
-const shareEdits = reactive<Record<string, string>>({});
+const newHolder = ref("");
 const confirmDelete = ref<string | null>(null);
 
 const auth = () => ({ Authorization: `Bearer ${token.value}` });
@@ -43,7 +43,6 @@ const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: "
 function take(b: Books) {
   holders.value = b.holders;
   moves.value = b.moves;
-  for (const h of b.holders) shareEdits[h.name] = String(h.share);
   loaded.value = true;
 }
 
@@ -74,34 +73,28 @@ async function sync() {
 }
 
 const unsplit = computed(() => moves.value.filter((m) => !m.paid.length).length);
-const shareSum = computed(() => holders.value.reduce((s, h) => s + h.share, 0));
 
 function edit(m: Move) {
   editing.value = m.id;
   for (const k of Object.keys(draft)) delete draft[k];
   for (const h of holders.value) draft[h.name] = "";
-  for (const p of m.paid) draft[p.holder] = String(p.inr);
-  total.value = m.paid.length ? String(m.paid.reduce((s, p) => s + p.inr, 0)) : "";
+  for (const p of m.paid) draft[p.holder] = p.inr;
 }
 
-/** Splits the total by the usual shares, in whole rupees; the first holder takes the rounding. */
-function fillByShares() {
-  const t = Number(total.value);
-  if (!(t > 0) || !shareSum.value) return;
-  const parts = holders.value.map((h) => Math.round((t * h.share) / shareSum.value));
-  parts[0] += Math.round(t) - parts.reduce((s, n) => s + n, 0);
-  holders.value.forEach((h, i) => (draft[h.name] = parts[i] > 0 ? String(parts[i]) : ""));
-}
+/** A typed amount: null when the box is empty, NaN when it isn't a number. */
+const amount = (v: string | number | undefined) => (v === undefined || String(v).trim() === "" ? null : Number(v));
 
-const draftSum = computed(() => Object.values(draft).reduce((s, v) => s + (Number(v) > 0 ? Number(v) : 0), 0));
-const draftBad = computed(() => Object.values(draft).some((v) => v.trim() !== "" && !(Number(v) > 0)));
+const draftSum = computed(() => Object.values(draft).reduce<number>((s, v) => s + (amount(v)! > 0 ? amount(v)! : 0), 0));
+const draftBad = computed(() => Object.values(draft).some((v) => amount(v) !== null && !(amount(v)! > 0)));
+const draftPart = (name: string) => (draftSum.value && amount(draft[name])! > 0 ? amount(draft[name])! / draftSum.value : 0);
+const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 
 async function saveSplit(m: Move, clear = false) {
   const split = clear
     ? []
     : Object.entries(draft)
-        .filter(([, v]) => Number(v) > 0)
-        .map(([holder, v]) => ({ holder, inr: Number(v) }));
+        .filter(([, v]) => amount(v)! > 0)
+        .map(([holder, v]) => ({ holder, inr: amount(v)! }));
   const res = await run("split", () =>
     api<Books>("/api/admin/binance/split", { method: "POST", headers: auth(), json: { activityId: m.id, split } }),
   );
@@ -111,15 +104,14 @@ async function saveSplit(m: Move, clear = false) {
   note.value = clear ? "Split cleared." : "Saved. The /v/ page shows it on its next load.";
 }
 
-async function saveHolder(name: string, share: string) {
+async function addHolder() {
   const res = await run("holder", () =>
-    api<Books>("/api/admin/binance/holder", { method: "POST", headers: auth(), json: { name, share: Number(share) } }),
+    api<Books>("/api/admin/binance/holder", { method: "POST", headers: auth(), json: { name: newHolder.value } }),
   );
   if (!res) return;
   take(res);
-  newHolder.name = "";
-  newHolder.share = "";
-  note.value = "Saved.";
+  newHolder.value = "";
+  note.value = "Added.";
 }
 
 async function removeHolder(name: string) {
@@ -181,17 +173,16 @@ async function removeHolder(name: string) {
             </p>
 
             <form v-if="editing === m.id" class="edit" @submit.prevent="saveSplit(m)">
-              <label>
-                <span>Total {{ m.kind === "in" ? "paid" : "received" }}, ₹ <em>fills the split by the usual shares</em></span>
-                <input v-model="total" type="number" min="0" step="0.01" inputmode="decimal" placeholder="5000" @input="fillByShares" />
-              </label>
               <div class="split">
                 <label v-for="h in holders" :key="h.name">
-                  <span>{{ h.name }} <em>usual {{ h.share }}</em></span>
+                  <span>{{ h.name }}, ₹ <em v-if="draftPart(h.name)">{{ percent.format(draftPart(h.name)) }}</em></span>
                   <input v-model="draft[h.name]" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" />
                 </label>
               </div>
-              <p class="meta">Adds up to {{ rupees.format(draftSum) }}. Leave someone empty if they didn't pay.</p>
+              <p class="meta">
+                Rupees each person {{ m.kind === "in" ? "paid" : "received" }}. Leave someone empty if they didn't.
+                Total {{ rupees.format(draftSum) }}; the coins are split in the same proportion.
+              </p>
               <div class="acts">
                 <button type="submit" class="primary" :disabled="!!busy || draftBad || !draftSum">{{ busy === "split" ? "saving…" : "save" }}</button>
                 <button type="button" @click="editing = null">cancel</button>
@@ -207,23 +198,18 @@ async function removeHolder(name: string) {
 
       <section>
         <h2>Holders</h2>
-        <p class="meta">The usual share only fills in a new split. Ownership comes from what each person paid.</p>
+        <p class="meta">Each person owns the coins their rupees bought.</p>
         <ul class="list">
           <li v-for="h in holders" :key="h.name" class="row">
             <strong>{{ h.name }}</strong>
-            <form class="inline-form" @submit.prevent="saveHolder(h.name, shareEdits[h.name])">
-              <input v-model="shareEdits[h.name]" type="number" min="0" step="any" inputmode="decimal" :aria-label="`${h.name}'s usual share`" />
-              <button type="submit" :disabled="!!busy || Number(shareEdits[h.name]) === h.share">save</button>
-              <button type="button" :class="{ danger: confirmDelete === h.name }" @click="removeHolder(h.name)" @blur="confirmDelete = null">
-                {{ confirmDelete === h.name ? "tap again" : "remove" }}
-              </button>
-            </form>
+            <button type="button" :class="{ danger: confirmDelete === h.name }" @click="removeHolder(h.name)" @blur="confirmDelete = null">
+              {{ confirmDelete === h.name ? "tap again" : "remove" }}
+            </button>
           </li>
         </ul>
-        <form class="inline-form" @submit.prevent="saveHolder(newHolder.name, newHolder.share)">
-          <input v-model="newHolder.name" maxlength="40" placeholder="New holder's name" aria-label="New holder's name" />
-          <input v-model="newHolder.share" type="number" min="0" step="any" inputmode="decimal" placeholder="share" aria-label="Usual share" />
-          <button type="submit" :disabled="!!busy || !newHolder.name.trim() || !(Number(newHolder.share) > 0)">add</button>
+        <form class="inline-form" @submit.prevent="addHolder">
+          <input v-model="newHolder" maxlength="40" placeholder="New holder's name" aria-label="New holder's name" />
+          <button type="submit" :disabled="!!busy || !newHolder.trim()">add</button>
         </form>
       </section>
     </template>
@@ -275,10 +261,6 @@ input {
   color: var(--ink);
   font: inherit;
   font-size: 16px; /* under 16px, iOS zooms in on focus */
-}
-.inline-form input[type="number"] {
-  width: 96px;
-  flex: none;
 }
 button {
   padding: 9px 14px;
