@@ -8,6 +8,7 @@
     "dev:api": "wrangler dev",
     "db:pull-books": "sh scripts/pull-binance-books.sh",
     "check": "astro check",
+    "test:worker": "node --test cloudflare/*.test.js",
     "build": "astro check && astro build",
     "preview": "astro preview",
     "astro": "astro",

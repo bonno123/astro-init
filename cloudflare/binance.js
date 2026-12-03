@@ -23,13 +23,21 @@
 // Every answer to the page carries them, read from D1. They're records, so they
 // stay when the key is rejected; the page just shows nothing then.
 //
+// What each move cost on the way in (binance_routes, binance_p2p_orders, set at
+// /admin/binance/) is worked out in binance-cost.js. The admin page sends the
+// market prices it needs; fillMarket() looks up any still missing, once.
+//
 // Secrets: BINANCE_API_KEY, BINANCE_API_SECRET (a read-only key made on the
 // sub-account itself), BINANCE_VIEW_TOKEN. Bindings: DB, BINANCE_LIMITER (per-IP).
+
+import { LEDGER_SQL, ledger } from "./binance-cost.js";
 
 // api-gcp runs on Google Cloud; the others sit behind CloudFront. Tried in order.
 const ACCOUNT_HOSTS = ["https://api.binance.com", "https://api-gcp.binance.com", "https://api1.binance.com", "https://api2.binance.com"];
 // Public market data. data-api is Binance's mirror for it.
 const PUBLIC_HOSTS = ["https://data-api.binance.vision", "https://api.binance.com"];
+// USD→INR: the ECB's daily reference rate, through Frankfurter. No key needed.
+const FX_URL = "https://api.frankfurter.dev/v1/";
 const STABLE = new Set(["USDT", "USDC", "FDUSD", "TUSD", "DAI", "USDP"]);
 const DAY = 24 * 60 * 60_000;
 const CACHE_MS = 60_000;
@@ -193,34 +201,45 @@ const TOTALS_SQL = `
 
 /**
  * The books, for the page:
- *   activity       recent moves, each with who paid what for it
- *   owners         each holder's BTC and net rupees paid (empty while a move has no BTC size yet)
+ *   activity       recent moves, each with who paid what for it, and (in and out) what it cost
+ *   owners         each holder's BTC, net rupees paid, and what was lost buying it
  *   unsplitBtc     BTC from moves nobody has been recorded as paying for
  *   putInUsdt      net USDT in, at the minute each move happened
  *   paidInr        net rupees paid (null while any move is unsplit)
+ *   books          rupees: { paid, fair, lost, parts, unexplained, unexplainedMoves }, from binance-cost.js
  */
 export async function readBooks(env) {
   if (!env.DB) return {};
-  const [activity, split, owners, totals] = await env.DB.batch([
+  const [activity, split, owners, totals, rows] = await env.DB.batch([
     env.DB.prepare("SELECT id, kind, at, asset, amount, usdt, btc, note FROM binance_activity ORDER BY at DESC LIMIT 200"),
     env.DB.prepare("SELECT activity_id, holder, inr FROM binance_contributions ORDER BY inr DESC, holder"),
     env.DB.prepare(OWNERS_SQL),
     env.DB.prepare(TOTALS_SQL),
+    env.DB.prepare(LEDGER_SQL),
   ]);
   const byMove = new Map();
   for (const c of split.results) {
     if (!byMove.has(c.activity_id)) byMove.set(c.activity_id, []);
     byMove.get(c.activity_id).push({ holder: c.holder, inr: c.inr });
   }
+  const books = ledger(rows.results, split.results);
   const t = totals.results[0] || {};
   const known = t.moves > 0 && !t.no_btc;
   return {
-    activity: activity.results.map((m) => ({ ...m, paid: byMove.get(m.id) ?? [] })),
-    owners: known ? owners.results : [],
+    activity: activity.results.map((m) => ({ ...m, paid: byMove.get(m.id) ?? [], cost: costView(books.moves.get(m.id)) })),
+    owners: known ? owners.results.map((o) => ({ ...o, lost: books.owners.get(o.name)?.lost ?? null })) : [],
     unsplitBtc: known ? t.unsplit_btc || 0 : null,
     putInUsdt: t.moves > 0 && !t.no_usdt ? t.usdt : null,
     paidInr: t.moves > 0 && !t.unsplit ? owners.results.reduce((s, o) => s + o.inr, 0) : null,
+    books: rows.results.length ? books.total : null,
   };
+}
+
+/** One move's cost, for the page: rupees and rates, no receipt numbers. */
+function costView(m) {
+  if (!m || !m.cost) return null;
+  const { route, perCoin, fairPerCoin, parts } = m.cost;
+  return { route, fair: m.fair, lost: m.lost, over: m.over, unexplained: m.unexplained, perCoin, fairPerCoin, parts };
 }
 
 /** USDT for one unit of the asset in the minute that holds `at`, from Binance's 1-minute candles. */
@@ -239,6 +258,74 @@ async function priceAt(asset, at) {
 }
 
 // A BTC move's size in BTC is its amount; anything else is converted at that minute, later.
+/**
+ * USD→INR on the UTC day that holds `at`. On a weekend or holiday that's the
+ * last working day's rate. Null until the day's rate is out (about 15:00 UTC),
+ * so an earlier day's rate is never saved for it.
+ */
+async function usdInrOn(at) {
+  const day = new Date(at).toISOString().slice(0, 10);
+  try {
+    const res = await fetch(`${FX_URL}${day}?from=USD&to=INR`);
+    if (!res.ok) return null;
+    const d = await res.json();
+    const rate = Number(d?.rates?.INR);
+    if (!(rate > 0)) return null;
+    if (d.date !== day && Date.now() < Date.parse(day) + DAY) return null;
+    return rate;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Looks up the market prices the books still lack: each move's day rate, each
+ * P2P order's coin price and day rate, each swap's coin price and day rate.
+ * Only fills what's empty, so once found a price never changes.
+ */
+export async function fillMarket(env) {
+  const [moves, orders, swaps] = await env.DB.batch([
+    env.DB.prepare("SELECT id, at FROM binance_activity WHERE usd_inr IS NULL AND kind IN ('in', 'out') ORDER BY at DESC LIMIT 10"),
+    env.DB.prepare("SELECT order_no, at, asset FROM binance_p2p_orders WHERE usdt_price IS NULL OR usd_inr IS NULL"),
+    env.DB.prepare(
+      `SELECT r.activity_id, r.swap_at, a.asset FROM binance_routes r JOIN binance_activity a ON a.id = r.activity_id
+        WHERE r.swap_kind IS NOT NULL AND (r.swap_market IS NULL OR r.swap_usd_inr IS NULL)`,
+    ),
+  ]);
+  const days = new Map(); // one lookup per day
+  const fxOn = (at) => {
+    const day = new Date(at).toISOString().slice(0, 10);
+    if (!days.has(day)) days.set(day, usdInrOn(at));
+    return days.get(day);
+  };
+  const updates = [];
+  for (const m of moves.results) {
+    const fx = await fxOn(m.at);
+    if (fx) updates.push(env.DB.prepare("UPDATE binance_activity SET usd_inr = COALESCE(usd_inr, ?) WHERE id = ?").bind(fx, m.id));
+  }
+  for (const o of orders.results) {
+    const [unit, fx] = await Promise.all([priceAt(o.asset, o.at), fxOn(o.at)]);
+    updates.push(
+      env.DB.prepare("UPDATE binance_p2p_orders SET usdt_price = COALESCE(usdt_price, ?), usd_inr = COALESCE(usd_inr, ?) WHERE order_no = ?").bind(
+        unit,
+        fx,
+        o.order_no,
+      ),
+    );
+  }
+  for (const r of swaps.results) {
+    const [unit, fx] = await Promise.all([priceAt(r.asset, r.swap_at), fxOn(r.swap_at)]);
+    updates.push(
+      env.DB.prepare("UPDATE binance_routes SET swap_market = COALESCE(swap_market, ?), swap_usd_inr = COALESCE(swap_usd_inr, ?) WHERE activity_id = ?").bind(
+        unit,
+        fx,
+        r.activity_id,
+      ),
+    );
+  }
+  if (updates.length) await env.DB.batch(updates);
+}
+
 const move = (id, kind, at, asset, amount, usdt = null, note = null) => ({
   id, kind, at, asset, amount, usdt, note, btc: asset === "BTC" ? amount : null,
 });
@@ -343,6 +430,7 @@ export async function syncBooks(env) {
         .run();
     }
   }
+  await fillMarket(env).catch((e) => console.error(`binance market: ${e.message}`));
   return { added, failed };
 }
 
