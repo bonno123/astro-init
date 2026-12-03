@@ -63,6 +63,16 @@ const inrPerUsdt = ref<number | null>(null);
 const error = ref("");
 const loading = ref(false);
 const showParts = ref(false); // "Lost buying" starts folded
+/** The details live in a bottom sheet, so the page stays the BTC and who holds it. */
+const sheet = ref<"money" | "activity" | null>(null);
+const sheetEl = ref<HTMLDialogElement | null>(null);
+function openSheet(kind: "money" | "activity") {
+  sheet.value = kind;
+  sheetEl.value?.showModal();
+}
+const closeSheet = () => sheetEl.value?.close();
+// a tap on the dimmed backdrop lands on the dialog itself
+const onSheetClick = (e: MouseEvent) => e.target === sheetEl.value && closeSheet();
 const retrying = ref(false);
 
 // The token is everything after "#". Browsers never send that part to a server.
@@ -307,57 +317,6 @@ const when = (t: string | number) =>
       </li>
     </ul>
 
-    <section v-if="story">
-      <h2 class="label">Where the money went</h2>
-      <ul class="list">
-        <li v-if="story.paid !== null">
-          <span>Paid<span v-if="story.avg" class="sub">{{ lakh.format(story.avg) }} per BTC on average</span></span>
-          <span class="num">{{ rupees.format(story.paid) }}</span>
-        </li>
-        <li v-if="story.lost !== null">
-          <component
-            :is="story.parts.length ? 'button' : 'span'"
-            :class="{ fold: story.parts.length }"
-            :aria-expanded="story.parts.length ? showParts : undefined"
-            :aria-controls="story.parts.length ? 'lost-parts' : undefined"
-            @click="showParts = !showParts"
-          >
-            Lost buying<span v-if="story.parts.length" class="chev" :class="{ open: showParts }" aria-hidden="true">›</span>
-            <span class="sub">
-              <template v-if="story.fairAvg">the market was {{ lakh.format(story.fairAvg) }} per BTC then</template>
-              <template v-else>fees, tax and the rate on the way in</template>
-            </span>
-          </component>
-          <span class="num" :class="story.lost > 0 ? 'down' : 'up'">
-            {{ change.format(-story.lost) }}<span v-if="story.paid" class="sub">{{ pct.format(story.lost / story.paid) }}</span>
-          </span>
-        </li>
-        <li v-for="(p, i) in showParts ? story.parts : []" :id="i ? undefined : 'lost-parts'" :key="p.label" class="part">
-          <span>{{ p.label }}<span class="sub">{{ p.sub }}</span></span>
-          <span class="num">{{ change.format(-p.v) }}</span>
-        </li>
-        <li v-if="story.waiting">
-          <span>Lost buying<span class="sub">waiting for the market price of {{ story.waiting === 1 ? "1 move" : `${story.waiting} moves` }}</span></span>
-          <span class="num">…</span>
-        </li>
-        <li v-else-if="story.lost === null && story.arrived !== null">
-          <span>Worth when it arrived</span>
-          <span class="num">{{ rupees.format(story.arrived) }}</span>
-        </li>
-        <li v-if="story.market !== null">
-          <span>Market since</span>
-          <span class="num" :class="story.market < 0 ? 'down' : 'up'">{{ change.format(story.market) }}</span>
-        </li>
-        <li class="end">
-          <span>Worth now</span>
-          <span class="num">
-            {{ rupees.format(story.now) }}
-            <span v-if="story.paid" class="sub">{{ change.format(story.now - story.paid) }} on what was paid</span>
-          </span>
-        </li>
-      </ul>
-    </section>
-
     <section v-if="holders.length">
       <h2 class="label">Holders</h2>
       <ul class="list">
@@ -380,47 +339,134 @@ const when = (t: string | number) =>
       </ul>
     </section>
 
-    <section v-if="activity.length">
-      <h2 class="label">Activity</h2>
-      <ul class="list">
-        <li v-for="m in activity" :key="m.kind + m.at + m.asset">
+    <ul v-if="story || activity.length" class="list doors">
+      <li v-if="story">
+        <button type="button" class="door" aria-haspopup="dialog" @click="openSheet('money')">
           <span>
-            <svg
-              v-if="m.kind === 'in' || m.kind === 'out'"
-              class="dir"
-              :class="m.kind"
-              viewBox="0 0 12 12"
-              role="img"
-              :aria-label="m.kind === 'in' ? 'In' : 'Out'"
-            >
-              <path d="M10 2 2 10M2 4v6h6" />
-            </svg>
-            {{ m.title }}<span class="sub">{{ when(m.at) }}<template v-if="m.detail"> · {{ m.detail }}</template></span></span>
-          <span class="num">
-            {{ m.sign }}{{ qty.format(m.amount) }} {{ m.asset }}
+            Where the money went
             <span class="sub">
-              <template v-if="m.paidTotal">{{ m.kind === "out" ? "got" : "paid" }} {{ rupees.format(m.paidTotal) }} · </template>
-              <template v-if="m.cost">worth {{ rupees.format(m.cost.fair) }} then</template>
-              <template v-else-if="m.usdt !== null">worth {{ money(m.usdt) }} then</template>
-              <template v-else>market price not in yet</template>
+              <template v-if="story.paid !== null">paid {{ rupees.format(story.paid) }}</template>
+              <template v-if="story.lost !== null"> · lost {{ rupees.format(story.lost) }} buying</template>
+              <template v-else-if="story.waiting"> · lost buying coming</template>
+              <template v-if="story.market !== null"> · market {{ change.format(story.market) }}</template>
             </span>
-            <span v-if="m.route && m.cost?.perCoin" class="sub">
-              {{ m.route }} at {{ lakh.format(m.cost.perCoin) }}, market {{ lakh.format(m.cost.fairPerCoin) }}
-            </span>
-            <span v-if="m.cost?.lost != null" class="sub">
-              {{ m.cost.lost >= 0 ? "lost" : "gained" }} {{ rupees.format(Math.abs(m.cost.lost)) }} buying
-              <template v-if="m.cost.over !== null">({{ pct.format(Math.abs(m.cost.over)) }})</template>
-            </span>
-            <span v-if="m.paid.length > 1" class="sub">{{ m.paid.map((p) => `${p.holder} ${rupees.format(p.inr)}`).join(" · ") }}</span>
           </span>
-        </li>
-      </ul>
-    </section>
+          <span class="num">
+            <span v-if="story.paid" :class="story.now < story.paid ? 'down' : 'up'">{{ change.format(story.now - story.paid) }}</span>
+            <span class="chev" aria-hidden="true">›</span>
+          </span>
+        </button>
+      </li>
+      <li v-if="activity.length">
+        <button type="button" class="door" aria-haspopup="dialog" @click="openSheet('activity')">
+          <span>
+            Activity
+            <span class="sub">{{ activity.length === 1 ? "1 move" : `${activity.length} moves` }} · last {{ when(activity[0].at) }}</span>
+          </span>
+          <span class="num"><span class="chev" aria-hidden="true">›</span></span>
+        </button>
+      </li>
+    </ul>
 
     <p v-if="data && rate" class="foot">
       Prices from Binance. ₹ at {{ rate.toFixed(2) }} per {{ usdInr ? "USD (ECB)" : "USDT" }}. Each buy is valued at that
       minute's market and that day's rate.
     </p>
+
+    <dialog ref="sheetEl" class="sheet" data-sheet aria-labelledby="sheet-title" @close="sheet = null" @click="onSheetClick">
+      <div class="sheet-in">
+        <div class="sheet-head">
+          <h2 id="sheet-title">{{ sheet === "activity" ? "Activity" : "Where the money went" }}</h2>
+          <button type="button" class="link" @click="closeSheet">close</button>
+        </div>
+        <div class="sheet-body">
+          <section v-if="sheet === 'money' && story">
+            <ul class="list">
+              <li v-if="story.paid !== null">
+                <span>Paid<span v-if="story.avg" class="sub">{{ lakh.format(story.avg) }} per BTC on average</span></span>
+                <span class="num">{{ rupees.format(story.paid) }}</span>
+              </li>
+              <li v-if="story.lost !== null">
+                <component
+                  :is="story.parts.length ? 'button' : 'span'"
+                  :class="{ fold: story.parts.length }"
+                  :aria-expanded="story.parts.length ? showParts : undefined"
+                  :aria-controls="story.parts.length ? 'lost-parts' : undefined"
+                  @click="showParts = !showParts"
+                >
+                  Lost buying<span v-if="story.parts.length" class="chev" :class="{ open: showParts }" aria-hidden="true">›</span>
+                  <span class="sub">
+                    <template v-if="story.fairAvg">the market was {{ lakh.format(story.fairAvg) }} per BTC then</template>
+                    <template v-else>fees, tax and the rate on the way in</template>
+                  </span>
+                </component>
+                <span class="num" :class="story.lost > 0 ? 'down' : 'up'">
+                  {{ change.format(-story.lost) }}<span v-if="story.paid" class="sub">{{ pct.format(story.lost / story.paid) }}</span>
+                </span>
+              </li>
+              <li v-for="(p, i) in showParts ? story.parts : []" :id="i ? undefined : 'lost-parts'" :key="p.label" class="part">
+                <span>{{ p.label }}<span class="sub">{{ p.sub }}</span></span>
+                <span class="num">{{ change.format(-p.v) }}</span>
+              </li>
+              <li v-if="story.waiting">
+                <span>Lost buying<span class="sub">waiting for the market price of {{ story.waiting === 1 ? "1 move" : `${story.waiting} moves` }}</span></span>
+                <span class="num">…</span>
+              </li>
+              <li v-else-if="story.lost === null && story.arrived !== null">
+                <span>Worth when it arrived</span>
+                <span class="num">{{ rupees.format(story.arrived) }}</span>
+              </li>
+              <li v-if="story.market !== null">
+                <span>Market since</span>
+                <span class="num" :class="story.market < 0 ? 'down' : 'up'">{{ change.format(story.market) }}</span>
+              </li>
+              <li class="end">
+                <span>Worth now</span>
+                <span class="num">
+                  {{ rupees.format(story.now) }}
+                  <span v-if="story.paid" class="sub">{{ change.format(story.now - story.paid) }} on what was paid</span>
+                </span>
+              </li>
+            </ul>
+          </section>
+          <section v-if="sheet === 'activity'">
+            <ul class="list">
+              <li v-for="m in activity" :key="m.kind + m.at + m.asset">
+                <span>
+                  <svg
+                    v-if="m.kind === 'in' || m.kind === 'out'"
+                    class="dir"
+                    :class="m.kind"
+                    viewBox="0 0 12 12"
+                    role="img"
+                    :aria-label="m.kind === 'in' ? 'In' : 'Out'"
+                  >
+                    <path d="M10 2 2 10M2 4v6h6" />
+                  </svg>
+                  {{ m.title }}<span class="sub">{{ when(m.at) }}<template v-if="m.detail"> · {{ m.detail }}</template></span></span>
+                <span class="num">
+                  {{ m.sign }}{{ qty.format(m.amount) }} {{ m.asset }}
+                  <span class="sub">
+                    <template v-if="m.paidTotal">{{ m.kind === "out" ? "got" : "paid" }} {{ rupees.format(m.paidTotal) }} · </template>
+                    <template v-if="m.cost">worth {{ rupees.format(m.cost.fair) }} then</template>
+                    <template v-else-if="m.usdt !== null">worth {{ money(m.usdt) }} then</template>
+                    <template v-else>market price not in yet</template>
+                  </span>
+                  <span v-if="m.route && m.cost?.perCoin" class="sub">
+                    {{ m.route }} at {{ lakh.format(m.cost.perCoin) }}, market {{ lakh.format(m.cost.fairPerCoin) }}
+                  </span>
+                  <span v-if="m.cost?.lost != null" class="sub">
+                    {{ m.cost.lost >= 0 ? "lost" : "gained" }} {{ rupees.format(Math.abs(m.cost.lost)) }} buying
+                    <template v-if="m.cost.over !== null">({{ pct.format(Math.abs(m.cost.over)) }})</template>
+                  </span>
+                  <span v-if="m.paid.length > 1" class="sub">{{ m.paid.map((p) => `${p.holder} ${rupees.format(p.inr)}`).join(" · ") }}</span>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -577,5 +623,114 @@ button.fold:focus-visible {
 .foot {
   font-size: 12px;
   color: var(--muted);
+}
+
+/* ---------- rows that open the sheet ---------- */
+.list.doors li {
+  display: block;
+  padding: 0;
+}
+.list.doors li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+button.door {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  width: 100%;
+  padding: 16px 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  text-align: left;
+}
+button.door:hover:not(:disabled) {
+  border-color: transparent;
+  color: inherit;
+}
+button.door:hover .chev {
+  color: var(--accent);
+}
+button.door:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+button.door .num {
+  display: flex;
+  align-items: baseline;
+}
+
+/* ---------- the sheet: up from the bottom on a phone, a card on wider screens ---------- */
+.sheet {
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: 88dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--bg-raised);
+  color: var(--ink);
+}
+@media (min-width: 640px) {
+  .sheet {
+    margin: auto;
+    max-height: 80dvh;
+    border-bottom: 1px solid var(--line-strong);
+    border-radius: 10px;
+  }
+}
+.sheet::backdrop {
+  background: rgb(5 5 4 / 0.7);
+}
+.sheet[open] {
+  animation: rise 0.25s ease-out;
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.sheet-in {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 20px 20px 8px;
+}
+.sheet-head h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 22px;
+}
+button.link {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+}
+.sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px calc(20px + env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open] {
+    animation: none;
+  }
+}
+</style>
+
+<style>
+/* keep the page still behind the open sheet */
+html:has(dialog[data-sheet][open]) {
+  overflow: hidden;
 }
 </style>
