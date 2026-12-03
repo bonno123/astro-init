@@ -4,7 +4,19 @@ import { api, ApiError } from "~/utils/api";
 
 type Wallet = "spot" | "funding" | "earn";
 type Raw = { asset: string; wallet: Wallet; amount: number };
-type Owner = { name: string; btc: number; inr: number };
+type Owner = { name: string; btc: number; inr: number; lost: number | null };
+type Parts = { markup: number; short: number; slippage: number; fee: number };
+/** What a move cost on the way in, fixed at the time (cloudflare/binance-cost.js). Rupees, and ₹ per coin. */
+type Cost = {
+  route: "p2p" | "spot" | "convert" | null; // null: no receipts, valued at the move's own minute
+  fair: number;
+  lost: number | null;
+  over: number | null;
+  unexplained: number | null;
+  perCoin: number | null;
+  fairPerCoin: number;
+  parts: Parts | null;
+};
 type Move = {
   id: string;
   kind: "in" | "out" | "buy" | "sell" | "convert";
@@ -14,6 +26,7 @@ type Move = {
   usdt: number | null; // value at that minute
   note: string | null;
   paid: { holder: string; inr: number }[]; // who paid for it (or got paid, for "out"), set at /admin/binance/
+  cost?: Cost | null;
 };
 type Summary = {
   updatedAt: string;
@@ -26,24 +39,30 @@ type Summary = {
   unsplitBtc?: number | null; // BTC from moves nobody is recorded as paying for
   putInUsdt?: number | null; // net USDT in, valued at the minute each move happened
   paidInr?: number | null; // net rupees really paid (null while a move is unsplit)
+  // In rupees, each move valued when it happened: what it was worth (fair), and paid − fair (lost).
+  books?: { paid: number | null; fair: number | null; lost: number | null; parts: Parts; unexplained: number; unexplainedMoves: number } | null;
 };
 type Row = Raw & { usdt: number | null };
 
 // Public prices, fetched by the browser: Binance turns away some of Cloudflare's
-// IPs, but never a visitor's. CoinGecko's USDT→INR is the Indian market rate;
-// the plain USD→INR rate is the fallback.
+// IPs, but never a visitor's. ₹ are at the ECB's USD→INR rate, the same rate the
+// books value each buy at, so paid − lost + market since = worth now. CoinGecko's
+// USDT→INR is the last fallback. (It tracks USD→INR, not the P2P price.)
 const PRICES_URL = "https://data-api.binance.vision/api/v3/ticker/price";
+const FX_URL = "https://api.frankfurter.dev/v1/latest?from=USD&to=INR";
+const FX_FALLBACK_URL = "https://open.er-api.com/v6/latest/USD";
 const INR_URL = "https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=inr";
-const INR_FALLBACK_URL = "https://open.er-api.com/v6/latest/USD";
 const STABLE = new Set(["USDT", "USDC", "FDUSD", "TUSD", "DAI", "USDP"]);
 // When Binance refuses, a new request usually leaves from another IP. Try twice more.
 const RETRY_MS = [2500, 6000];
 
 const data = ref<Summary | null>(null);
 const px = ref<Map<string, number>>(new Map());
+const usdInr = ref<number | null>(null);
 const inrPerUsdt = ref<number | null>(null);
 const error = ref("");
 const loading = ref(false);
+const showParts = ref(false); // "Lost buying" starts folded
 const retrying = ref(false);
 
 // The token is everything after "#". Browsers never send that part to a server.
@@ -58,14 +77,18 @@ async function getJson(url: string) {
 }
 
 async function loadPrices() {
-  const [list, inr] = await Promise.all([
+  const [list, fx, inr] = await Promise.all([
     getJson(PRICES_URL).catch(() => null),
+    getJson(FX_URL)
+      .then((d) => d?.rates?.INR)
+      .catch(() => getJson(FX_FALLBACK_URL).then((d) => d?.rates?.INR))
+      .catch(() => null),
     getJson(INR_URL)
       .then((d) => d?.tether?.inr)
-      .catch(() => getJson(INR_FALLBACK_URL).then((d) => d?.rates?.INR))
       .catch(() => null),
   ]);
   if (Array.isArray(list)) px.value = new Map(list.map((p: any) => [p.symbol, Number(p.price)]));
+  if (typeof fx === "number" && fx > 0) usdInr.value = fx;
   if (typeof inr === "number" && inr > 0) inrPerUsdt.value = inr;
 }
 
@@ -143,15 +166,51 @@ const totalBtc = computed(() => {
   return btc && priced.value ? totalUsdt.value / btc : null;
 });
 
-/** Where the rupees went: paid → lost buying → market since → worth now. */
+/** ₹ per USDT for today's values: USD→INR, or the Indian USDT rate while that's missing. */
+const rate = computed(() => usdInr.value ?? inrPerUsdt.value);
+
+/** BTC the splits account for: what "paid" bought. */
+const paidBtc = computed(() => (data.value?.owners ?? []).reduce((s, o) => s + o.btc, 0));
+
+/**
+ * Where the rupees went: paid → lost buying → market since → worth now. Lost
+ * buying is fixed when each move is made (the books); without the books yet,
+ * it's the old estimate: the USDT that arrived, at today's rate.
+ */
 const story = computed(() => {
-  const rate = inrPerUsdt.value;
+  if (rate.value === null || !priced.value) return null;
+  const now = totalUsdt.value * rate.value;
+  const b = data.value?.books;
+  if (b && b.fair !== null) {
+    const p = b.parts;
+    const lines = [
+      { label: "Sellers' markup", sub: "P2P price over the market", v: p.markup },
+      { label: "Short-changed", sub: "fewer coins than the price said", v: p.short },
+      { label: "Fees and slippage", sub: "on the spot orders and converts", v: p.fee + p.slippage },
+      {
+        label: "Not in these coins",
+        sub: `paid, but not in the receipts for ${b.unexplainedMoves === 1 ? "that move" : `${b.unexplainedMoves} moves`}`,
+        v: b.unexplained,
+      },
+    ];
+    const known = lines.reduce((s, l) => s + l.v, 0);
+    if (b.lost !== null) lines.push({ label: "Without receipts", sub: "moves with no receipts yet, not broken down", v: b.lost - known });
+    return {
+      paid: b.paid,
+      arrived: b.fair,
+      lost: b.lost,
+      parts: lines.filter((l) => Math.abs(l.v) >= 0.5),
+      market: now - b.fair,
+      now,
+      avg: b.paid !== null && paidBtc.value > 0 ? b.paid / paidBtc.value : null,
+      fairAvg: b.paid !== null && paidBtc.value > 0 ? b.fair / paidBtc.value : null,
+    };
+  }
   const putIn = data.value?.putInUsdt;
-  if (rate === null || !priced.value || putIn == null) return null;
+  if (putIn == null) return null;
   const paid = data.value?.paidInr ?? null;
-  const arrived = putIn * rate;
-  const now = totalUsdt.value * rate;
-  return { paid, arrived, lost: paid === null ? null : arrived - paid, market: now - arrived, now };
+  const arrived = putIn * rate.value;
+  return { paid, arrived, lost: paid === null ? null : paid - arrived, parts: [], market: now - arrived, now, avg: null, fairAvg: null };
 });
 
 /**
@@ -164,8 +223,8 @@ const holders = computed(() => {
   const unsplit = data.value?.unsplitBtc ?? 0;
   const all = owners.reduce((s, o) => s + o.btc, 0) + unsplit;
   if (!(all > 0)) return [];
-  const list = owners.map((o) => ({ name: o.name, btc: o.btc, paid: o.inr as number | null }));
-  if (unsplit > 1e-12) list.push({ name: "", btc: unsplit, paid: null });
+  const list = owners.map((o) => ({ name: o.name, btc: o.btc, paid: o.inr as number | null, lost: o.lost ?? null }));
+  if (unsplit > 1e-12) list.push({ name: "", btc: unsplit, paid: null, lost: null });
   return list.map((o) => {
     const part = o.btc / all;
     return {
@@ -183,19 +242,22 @@ const activity = computed(() =>
     const detail = m.kind === "in" || m.kind === "out" ? null : m.note;
     const sign = m.kind === "out" || m.kind === "sell" ? "−" : "+";
     const paidTotal = (m.paid ?? []).reduce((s, p) => s + p.inr, 0);
-    return { ...m, paid: m.paid ?? [], paidTotal, title: title ? title[0].toUpperCase() + title.slice(1) : m.kind, detail, sign };
+    const cost = m.cost ?? null;
+    const route = cost?.route ? ROUTE[cost.route] : null;
+    return { ...m, paid: m.paid ?? [], paidTotal, cost, route, title: title ? title[0].toUpperCase() + title.slice(1) : m.kind, detail, sign };
   }),
 );
 
+const ROUTE = { p2p: "P2P", spot: "P2P USDT, spot", convert: "P2P USDT, convert" } as const;
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const lakh = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 2 });
 const change = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0, signDisplay: "exceptZero" });
 const usdt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qty = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const pct = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 
 /** USDT as ₹ at today's rate, or as USDT while the rate is missing. */
-const money = (v: number | null) =>
-  v === null ? "—" : inrPerUsdt.value === null ? `${usdt.format(v)} USDT` : rupees.format(v * inrPerUsdt.value);
+const money = (v: number | null) => (v === null ? "—" : rate.value === null ? `${usdt.format(v)} USDT` : rupees.format(v * rate.value));
 const when = (t: string | number) =>
   new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 </script>
@@ -240,16 +302,32 @@ const when = (t: string | number) =>
       <h2 class="label">Where the money went</h2>
       <ul class="list">
         <li v-if="story.paid !== null">
-          <span>Paid</span>
+          <span>Paid<span v-if="story.avg" class="sub">{{ lakh.format(story.avg) }} per BTC on average</span></span>
           <span class="num">{{ rupees.format(story.paid) }}</span>
         </li>
         <li v-if="story.lost !== null">
-          <span>Lost buying<span class="sub">fees, tax and the rate on the way in</span></span>
-          <span class="num" :class="story.lost < 0 ? 'down' : 'up'">
-            {{ change.format(story.lost) }}<span v-if="story.paid" class="sub">{{ pct.format(Math.abs(story.lost) / story.paid) }}</span>
+          <component
+            :is="story.parts.length ? 'button' : 'span'"
+            :class="{ fold: story.parts.length }"
+            :aria-expanded="story.parts.length ? showParts : undefined"
+            :aria-controls="story.parts.length ? 'lost-parts' : undefined"
+            @click="showParts = !showParts"
+          >
+            Lost buying<span v-if="story.parts.length" class="chev" :class="{ open: showParts }" aria-hidden="true">›</span>
+            <span class="sub">
+              <template v-if="story.fairAvg">the market was {{ lakh.format(story.fairAvg) }} per BTC then</template>
+              <template v-else>fees, tax and the rate on the way in</template>
+            </span>
+          </component>
+          <span class="num" :class="story.lost > 0 ? 'down' : 'up'">
+            {{ change.format(-story.lost) }}<span v-if="story.paid" class="sub">{{ pct.format(story.lost / story.paid) }}</span>
           </span>
         </li>
-        <li v-else>
+        <li v-for="(p, i) in showParts ? story.parts : []" :id="i ? undefined : 'lost-parts'" :key="p.label" class="part">
+          <span>{{ p.label }}<span class="sub">{{ p.sub }}</span></span>
+          <span class="num">{{ change.format(-p.v) }}</span>
+        </li>
+        <li v-if="story.lost === null">
           <span>Worth when it arrived</span>
           <span class="num">{{ rupees.format(story.arrived) }}</span>
         </li>
@@ -259,7 +337,10 @@ const when = (t: string | number) =>
         </li>
         <li class="end">
           <span>Worth now</span>
-          <span class="num">{{ rupees.format(story.now) }}</span>
+          <span class="num">
+            {{ rupees.format(story.now) }}
+            <span v-if="story.paid" class="sub">{{ change.format(story.now - story.paid) }} on what was paid</span>
+          </span>
         </li>
       </ul>
     </section>
@@ -278,6 +359,9 @@ const when = (t: string | number) =>
             <span class="sub">
               <template v-if="h.paid !== null">paid {{ rupees.format(h.paid) }} · </template>now {{ money(h.now) }}
             </span>
+            <span v-if="h.paid !== null && h.lost !== null" class="sub">
+              {{ lakh.format(h.paid / h.btc) }} per BTC · lost {{ rupees.format(h.lost) }} buying
+            </span>
           </span>
         </li>
       </ul>
@@ -287,12 +371,31 @@ const when = (t: string | number) =>
       <h2 class="label">Activity</h2>
       <ul class="list">
         <li v-for="m in activity" :key="m.kind + m.at + m.asset">
-          <span>{{ m.title }}<span class="sub">{{ when(m.at) }}<template v-if="m.detail"> · {{ m.detail }}</template></span></span>
+          <span>
+            <svg
+              v-if="m.kind === 'in' || m.kind === 'out'"
+              class="dir"
+              :class="m.kind"
+              viewBox="0 0 12 12"
+              role="img"
+              :aria-label="m.kind === 'in' ? 'In' : 'Out'"
+            >
+              <path d="M10 2 2 10M2 4v6h6" />
+            </svg>
+            {{ m.title }}<span class="sub">{{ when(m.at) }}<template v-if="m.detail"> · {{ m.detail }}</template></span></span>
           <span class="num">
             {{ m.sign }}{{ qty.format(m.amount) }} {{ m.asset }}
             <span class="sub">
               <template v-if="m.paidTotal">{{ m.kind === "out" ? "got" : "paid" }} {{ rupees.format(m.paidTotal) }} · </template>
-              <template v-if="m.usdt !== null">worth {{ money(m.usdt) }} then</template>
+              <template v-if="m.cost">worth {{ rupees.format(m.cost.fair) }} then</template>
+              <template v-else-if="m.usdt !== null">worth {{ money(m.usdt) }} then</template>
+            </span>
+            <span v-if="m.route && m.cost?.perCoin" class="sub">
+              {{ m.route }} at {{ lakh.format(m.cost.perCoin) }}, market {{ lakh.format(m.cost.fairPerCoin) }}
+            </span>
+            <span v-if="m.cost?.lost != null" class="sub">
+              {{ m.cost.lost >= 0 ? "lost" : "gained" }} {{ rupees.format(Math.abs(m.cost.lost)) }} buying
+              <template v-if="m.cost.over !== null">({{ pct.format(Math.abs(m.cost.over)) }})</template>
             </span>
             <span v-if="m.paid.length > 1" class="sub">{{ m.paid.map((p) => `${p.holder} ${rupees.format(p.inr)}`).join(" · ") }}</span>
           </span>
@@ -300,7 +403,10 @@ const when = (t: string | number) =>
       </ul>
     </section>
 
-    <p v-if="data && inrPerUsdt" class="foot">Prices from Binance. ₹ at {{ inrPerUsdt.toFixed(2) }} per USDT.</p>
+    <p v-if="data && rate" class="foot">
+      Prices from Binance. ₹ at {{ rate.toFixed(2) }} per {{ usdInr ? "USD (ECB)" : "USDT" }}. Each buy is valued at that
+      minute's market and that day's rate.
+    </p>
   </div>
 </template>
 
@@ -386,6 +492,53 @@ button:hover:not(:disabled) {
   gap: 24px;
   padding: 16px 0;
   border-top: 1px solid var(--line);
+}
+button.fold {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  text-align: left;
+}
+button.fold:hover:not(:disabled) {
+  color: inherit;
+}
+button.fold:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+.chev {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.chev.open {
+  transform: rotate(90deg);
+}
+.dir {
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dir.in {
+  color: var(--gain);
+}
+.dir.out {
+  color: var(--danger);
+  transform: rotate(180deg); /* points up and out */
+}
+.list li.part {
+  padding: 10px 0 10px 16px;
+  border-top-style: dashed;
+  font-size: 14px;
+  color: var(--ink-soft);
 }
 .list li.end {
   border-top-color: var(--line-strong);
