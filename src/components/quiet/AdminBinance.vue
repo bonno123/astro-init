@@ -11,6 +11,7 @@ type Move = {
   amount: number;
   usdt: number | null;
   btc: number | null;
+  usd_inr?: number | null; // an older Worker sends none
   note: string | null;
   paid: { holder: string; inr: number }[];
   route: { orderNo: string; swap: { kind: SwapKind; at: number; price: number; fee: number; feeAsset: string } | null } | null;
@@ -79,7 +80,39 @@ async function run<T>(label: string, f: () => Promise<T>) {
   }
 }
 
-const load = () => run("load", async () => take(await api<Books>("/api/admin/binance", { headers: auth() })));
+const load = () =>
+  run("load", async () => {
+    take(await api<Books>("/api/admin/binance", { headers: auth() }));
+    fillPrices();
+  });
+
+/**
+ * Moves still missing their minute's price or their day's rate: the cron often
+ * can't reach Binance, so look them up here and save whatever was found.
+ */
+async function fillPrices() {
+  const missing = moves.value.filter((m) => m.usdt === null || m.btc === null || m.usd_inr === null);
+  if (!missing.length) return;
+  const prices = await Promise.all(
+    missing.map(async (m) => {
+      const [unit, btcUnit, usdInr] = await Promise.all([
+        m.usdt === null || m.btc === null ? usdtAt(m.asset, m.at) : null,
+        m.btc === null && m.asset !== "BTC" ? usdtAt("BTC", m.at) : null,
+        m.usd_inr === null ? usdInrOn(m.at) : null,
+      ]);
+      const usdt = m.usdt ?? (unit === null ? null : unit * m.amount);
+      const btc = m.btc ?? (m.asset === "BTC" ? m.amount : usdt !== null && btcUnit ? usdt / btcUnit : null);
+      return { id: m.id, usdt, btc, usdInr };
+    }),
+  );
+  const found = prices.filter((p) => p.usdt !== null || p.usdInr !== null);
+  if (!found.length) return;
+  try {
+    take(await api<Books>("/api/admin/binance/market", { method: "POST", headers: auth(), json: { prices: found } }));
+  } catch {
+    // An older Worker, or a hiccup: the next load tries again.
+  }
+}
 
 async function sync() {
   const res = await run("sync", () =>
@@ -87,6 +120,7 @@ async function sync() {
   );
   if (!res) return;
   take(res);
+  fillPrices();
   const found = res.added === 0 ? "Nothing new" : res.added === 1 ? "Found 1 new record" : `Found ${res.added} new records`;
   note.value = res.failed ? `${found}, but Binance didn't answer ${res.failed} of the lists. Try again in a minute.` : `${found}.`;
 }
