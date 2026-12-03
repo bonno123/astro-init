@@ -7,6 +7,7 @@
 //   POST /api/admin/binance/sync             asks Binance for new moves now, instead of waiting for the cron
 //   POST /api/admin/binance/route            { activityId, order, swap, market }  how a move in was bought, from its receipts
 //   POST /api/admin/binance/route/delete     { activityId }
+//   POST /api/admin/binance/market           { prices: [{ id, usdt, btc, usdInr }] }  fills a move's missing market values
 //
 // A route is the P2P order the rupees went to ({ orderNo, at, asset, inr, amount,
 // price, method }) and, when that bought USDT, the swap to the move's coin
@@ -58,7 +59,7 @@ async function books(env) {
   const [holders, moves, split, rows, orders] = await env.DB.batch([
     env.DB.prepare("SELECT name, since FROM binance_holders ORDER BY since, name"),
     env.DB.prepare(
-      "SELECT id, kind, at, asset, amount, usdt, btc, note FROM binance_activity WHERE kind IN ('in', 'out') ORDER BY at DESC",
+      "SELECT id, kind, at, asset, amount, usdt, btc, usd_inr, note FROM binance_activity WHERE kind IN ('in', 'out') ORDER BY at DESC",
     ),
     env.DB.prepare("SELECT activity_id, holder, inr FROM binance_contributions ORDER BY inr DESC, holder"),
     env.DB.prepare(LEDGER_SQL),
@@ -220,6 +221,25 @@ export async function handleBinanceAdmin(request, env, url, cors) {
   if (path === "/api/admin/binance/route/delete") {
     if (typeof body?.activityId !== "string") return json({ error: "Send activityId." }, 400, cors);
     await env.DB.batch([env.DB.prepare("DELETE FROM binance_routes WHERE activity_id = ?").bind(body.activityId), ...dropUnusedOrders(env)]);
+    return json(await books(env), 200, cors);
+  }
+
+  if (path === "/api/admin/binance/market") {
+    // The page looks up a move's minute and day in the browser when the cron can't
+    // (Binance turns away some of Cloudflare's IPs). Only empty values are filled,
+    // so a price, once saved, never changes.
+    const prices = body?.prices;
+    if (!Array.isArray(prices) || prices.length > 50) return json({ error: "Send a prices list." }, 400, cors);
+    const fill = env.DB.prepare(
+      "UPDATE binance_activity SET usdt = COALESCE(usdt, ?), btc = COALESCE(btc, ?), usd_inr = COALESCE(usd_inr, ?) WHERE id = ? AND kind IN ('in', 'out')",
+    );
+    const rows = prices
+      .filter((p) => typeof p?.id === "string")
+      .map((p) => {
+        const fx = positive(p.usdInr);
+        return fill.bind(positive(p.usdt), positive(p.btc), fx !== null && fx > 10 && fx < 1000 ? fx : null, p.id);
+      });
+    if (rows.length) await env.DB.batch(rows);
     return json(await books(env), 200, cors);
   }
 

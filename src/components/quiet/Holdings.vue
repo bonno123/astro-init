@@ -204,13 +204,22 @@ const story = computed(() => {
       now,
       avg: b.paid !== null && paidBtc.value > 0 ? b.paid / paidBtc.value : null,
       fairAvg: b.paid !== null && paidBtc.value > 0 ? b.fair / paidBtc.value : null,
+      waiting: 0,
     };
+  }
+  if (b) {
+    // Some move has no market price yet: say what's known and that lost buying is coming.
+    const waiting = (data.value?.activity ?? []).filter((m) => (m.kind === "in" || m.kind === "out") && !m.cost).length;
+    if (b.paid !== null && waiting) {
+      const avg = paidBtc.value > 0 ? b.paid / paidBtc.value : null;
+      return { paid: b.paid, arrived: null, lost: null, parts: [], market: null, now, avg, fairAvg: null, waiting };
+    }
   }
   const putIn = data.value?.putInUsdt;
   if (putIn == null) return null;
   const paid = data.value?.paidInr ?? null;
   const arrived = putIn * rate.value;
-  return { paid, arrived, lost: paid === null ? null : paid - arrived, parts: [], market: now - arrived, now, avg: null, fairAvg: null };
+  return { paid, arrived, lost: paid === null ? null : paid - arrived, parts: [], market: now - arrived, now, avg: null, fairAvg: null, waiting: 0 };
 });
 
 /**
@@ -327,11 +336,15 @@ const when = (t: string | number) =>
           <span>{{ p.label }}<span class="sub">{{ p.sub }}</span></span>
           <span class="num">{{ change.format(-p.v) }}</span>
         </li>
-        <li v-if="story.lost === null">
+        <li v-if="story.waiting">
+          <span>Lost buying<span class="sub">waiting for the market price of {{ story.waiting === 1 ? "1 move" : `${story.waiting} moves` }}</span></span>
+          <span class="num">…</span>
+        </li>
+        <li v-else-if="story.lost === null && story.arrived !== null">
           <span>Worth when it arrived</span>
           <span class="num">{{ rupees.format(story.arrived) }}</span>
         </li>
-        <li>
+        <li v-if="story.market !== null">
           <span>Market since</span>
           <span class="num" :class="story.market < 0 ? 'down' : 'up'">{{ change.format(story.market) }}</span>
         </li>
@@ -389,6 +402,7 @@ const when = (t: string | number) =>
               <template v-if="m.paidTotal">{{ m.kind === "out" ? "got" : "paid" }} {{ rupees.format(m.paidTotal) }} · </template>
               <template v-if="m.cost">worth {{ rupees.format(m.cost.fair) }} then</template>
               <template v-else-if="m.usdt !== null">worth {{ money(m.usdt) }} then</template>
+              <template v-else>market price not in yet</template>
             </span>
             <span v-if="m.route && m.cost?.perCoin" class="sub">
               {{ m.route }} at {{ lakh.format(m.cost.perCoin) }}, market {{ lakh.format(m.cost.fairPerCoin) }}
