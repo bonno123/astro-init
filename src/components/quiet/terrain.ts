@@ -7,6 +7,11 @@
  * Units are the shader's: x and y run 0..1 up the hero's height (x goes to
  * the aspect ratio), y counts from the bottom. One contour line every 1/15
  * of height; every fifth line is a major one, drawn in the accent.
+ *
+ * Between the lines the ground is filled like a printed relief map: each
+ * band a step lighter than the one below, slopes lit from one side, and the
+ * lowest ground under water. All of it comes from the height and its slope,
+ * which the shader already has, so it costs next to nothing on a phone.
  */
 
 // The hash is Dave Hoskins' "hash without sine". It keeps every step in small
@@ -30,9 +35,22 @@ float land(vec2 sp, float t, float aspect){
 }
 // the town: a low hill, so the lines close in rings around it
 float townHill(float bd){ return .30 * exp(-bd * bd * 38.); }
+// The ground between the lines. x is the height in contour lines, g its slope
+// (change of height per unit of the map). The shoreline is contour SEA.
+const float SEA = 6.;
+// 0 at the shore, 1 six bands up; steps, so each band is one flat tint
+float bandLift(float x){ return clamp((floor(x) - SEA) / 6., 0., 1.); }
+// light on a slope from the direction "from" (on the map, x right, y up):
+// above 0 facing it, below 0 turned away, 0 on flat ground
+float hillshade(vec2 g, vec2 from){
+  vec3 n = normalize(vec3(-g * .5, 1.)); vec3 l = normalize(vec3(from, .9));
+  return dot(n, l) - l.z;
+}
 `;
 
 export const LINES_PER_UNIT = 15;
+/** The shoreline: the contour below which the ground is water. */
+export const SEA = 6;
 
 // ---- the same in JS --------------------------------------------------------
 
@@ -81,6 +99,14 @@ export function land(x: number, y: number, t: number, aspect: number) {
 
 export const townHill = (bd: number) => 0.3 * Math.exp(-bd * bd * 38);
 
+export const bandLift = (x: number) => Math.min(1, Math.max(0, (Math.floor(x) - SEA) / 6));
+
+export function hillshade(gx: number, gy: number, fx: number, fy: number) {
+  const nx = -gx * 0.5, ny = -gy * 0.5, nl = Math.hypot(nx, ny, 1);
+  const ll = Math.hypot(fx, fy, 0.9);
+  return (nx * fx + ny * fy + 0.9) / (nl * ll) - 0.9 / ll;
+}
+
 export interface Frame {
   /** Size in pixels. */
   width: number;
@@ -91,24 +117,27 @@ export interface Frame {
   town: [number, number];
 }
 
+/** The height of one point of the frame, in contour lines. x, y in pixels from the top left. */
+function heightAt(f: Frame, px: number, py: number) {
+  const aspect = f.width / f.height;
+  const x = px / f.height, y = 1 - py / f.height;
+  const bd = Math.hypot(x - f.town[0] * aspect, y - (1 - f.town[1]));
+  return (land(x, y, f.t, aspect) + townHill(bd)) * LINES_PER_UNIT;
+}
+
 /**
  * The frame's contour lines as SVG path data, in pixels, by marching squares
  * over a grid of the height function. Minor and major lines come apart so
- * they can be styled like the shader's.
+ * they can be styled like the shader's, and so do the shoreline and the
+ * lines under water.
  */
 export function contours(f: Frame, cell = 3) {
-  const aspect = f.width / f.height;
   const cols = Math.ceil(f.width / cell), rows = Math.ceil(f.height / cell);
-  const tx = f.town[0] * aspect, ty = 1 - f.town[1];
   const v = new Float64Array((cols + 1) * (rows + 1));
   for (let j = 0; j <= rows; j++) {
-    for (let i = 0; i <= cols; i++) {
-      const x = ((i * cell) / f.height), y = 1 - (j * cell) / f.height;
-      const bd = Math.hypot(x - tx, y - ty);
-      v[j * (cols + 1) + i] = (land(x, y, f.t, aspect) + townHill(bd)) * LINES_PER_UNIT;
-    }
+    for (let i = 0; i <= cols; i++) v[j * (cols + 1) + i] = heightAt(f, i * cell, j * cell);
   }
-  const minor: string[] = [], major: string[] = [];
+  const minor: string[] = [], major: string[] = [], shore: string[] = [], deep: string[] = [], deepMajor: string[] = [];
   const at = (n: number) => (n * cell).toFixed(1);
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
@@ -128,12 +157,50 @@ export function contours(f: Frame, cell = 3) {
         edge(c, d, i + 1, j + 1, i, j + 1);
         edge(d, a, i, j + 1, i, j);
         // the shader's major lines: every fifth, counting from zero
-        const out = ((L % 5) + 5) % 5 === 0 ? major : minor;
+        const isMajor = ((L % 5) + 5) % 5 === 0;
+        const out = L === SEA ? shore : L < SEA ? (isMajor ? deepMajor : deep) : isMajor ? major : minor;
         for (let n = 0; n + 1 < pts.length; n += 2) {
           out.push(`M${at(pts[n][0])} ${at(pts[n][1])}L${at(pts[n + 1][0])} ${at(pts[n + 1][1])}`);
         }
       }
     }
   }
-  return { minor: minor.join(""), major: major.join(""), segments: minor.length + major.length };
+  const all = [minor, major, shore, deep, deepMajor];
+  return {
+    minor: minor.join(""),
+    major: major.join(""),
+    shore: shore.join(""),
+    deep: deep.join(""),
+    deepMajor: deepMajor.join(""),
+    segments: all.reduce((n, a) => n + a.length, 0),
+  };
+}
+
+/**
+ * The ground between the lines, as the shader fills it by day, one pixel at
+ * a time: how far to lift each pixel toward the ink (bands and lit slopes),
+ * how much to darken it (slopes turned away) and whether it is water. Slopes
+ * come from the neighbouring heights, as the shader takes them from its
+ * neighbouring pixels.
+ */
+export function ground(f: Frame) {
+  const { width: W, height: H } = f;
+  const x = new Float64Array((W + 2) * (H + 2));
+  for (let j = 0; j < H + 2; j++) for (let i = 0; i < W + 2; i++) x[j * (W + 2) + i] = heightAt(f, i - 1, j - 1);
+  const lift = new Float32Array(W * H), shadow = new Float32Array(W * H), sea = new Uint8Array(W * H);
+  // the shader's light by day, from the north-west
+  const fx = -Math.SQRT1_2, fy = Math.SQRT1_2;
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) {
+      const k = (j + 1) * (W + 2) + i + 1, n = j * W + i;
+      // change of height per unit of the map; rows run down, the map's y up
+      const gx = ((x[k + 1] - x[k - 1]) / 2) * (H / LINES_PER_UNIT);
+      const gy = ((x[k - (W + 2)] - x[k + W + 2]) / 2) * (H / LINES_PER_UNIT);
+      if (x[k] < SEA) { sea[n] = 1; continue; }
+      const sh = hillshade(gx, gy, fx, fy);
+      lift[n] = bandLift(x[k]) * 0.045 + Math.max(sh, 0) * 0.08;
+      shadow[n] = Math.max(-sh, 0) * 0.4;
+    }
+  }
+  return { lift, shadow, sea };
 }

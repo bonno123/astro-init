@@ -1,9 +1,11 @@
 ---
 /**
  * Hero background: slow topographic contour lines, every fifth line in the
- * accent. Bardhaman sits on a low hill, so the lines ring it, and a signal
- * ripples out from it. An HTML tag beside the hill names the place and its
- * local time.
+ * accent, and the ground between them filled like a relief map: bands a
+ * step lighter as the land rises, slopes lit from one side, water in the
+ * lowest ground (terrain.ts). Bardhaman sits on a low hill, so the lines
+ * ring it, and a signal ripples out from it. An HTML tag beside the hill
+ * names the place and its local time.
  *
  * Light: with `lat` and `lon`, the map follows the real sun over the town:
  * full by day, warm and lit from one side around sunrise and sunset, dim at
@@ -401,6 +403,8 @@ const vec3 BG = vec3(15., 16., 13.) / 255.;
 const vec3 BG_NIGHT = vec3(9., 10., 12.) / 255.;
 const vec3 INK = vec3(236., 233., 224.) / 255.;
 const vec3 WARM = vec3(240., 128., 56.) / 255.;
+const vec3 WATER = vec3(11., 16., 23.) / 255.;
+const vec3 WATER_NIGHT = vec3(7., 10., 16.) / 255.;
 ${TERRAIN_GLSL}
 // keeps the bottom-left, where the hero text sits, quieter
 float quiet(){ vec2 s = gl_FragCoord.xy / uRes; return smoothstep(.05, .95, s.x * .55 + s.y * .75); }
@@ -463,8 +467,22 @@ void main(){
   // and the lines under it take a little of their sky's colour
   vec3 ink = mix(INK, uYouCol, clamp(you * 1.1, 0., 1.));
   vec3 c = mix(BG, BG_NIGHT, night);
-  c = mix(c, ink, l * (.10 + .08 * near + .22 * lamp + .35 * youLight) * (1. - major) * (.4 + .6 * q) * dim * (1. + .6 * side));
-  c = mix(c, mix(acc, uYouCol, clamp(you * .6, 0., 1.)), l * (.55 + .3 * near + .3 * lamp) * major * (.3 + .7 * q) * dim * (1. + .4 * side));
+  // The ground. Slopes are lit from the north-west, as maps are, and from the
+  // sun's side when it's low. The water stops just short of the shoreline,
+  // so the shore's own line stays whole.
+  vec2 gr = vec2(dFdx(h), dFdy(h)) * uRes.y;
+  vec2 lightDir = normalize(mix(vec2(-.7, .7), vec2(uSide, .35), uGold));
+  float sea = 1. - smoothstep(SEA - 1.5 * fw, SEA - .5 * fw, x);
+  float sh = hillshade(gr, lightDir) * (1. - sea);
+  float gq = (.35 + .65 * q) * dim;
+  c = mix(c, INK, (bandLift(x) * .045 + max(sh, 0.) * .08) * gq * (1. - sea));
+  c *= 1. - max(-sh, 0.) * .4 * gq;
+  c = mix(c, mix(WATER, WATER_NIGHT, night), sea * .85);
+  // the shoreline drawn a little firmer, the lines under water fainter
+  float shore = step(abs(floor(x + .5) - SEA), .5);
+  float under = mix(1., .4, sea);
+  c = mix(c, ink, l * (.10 + .08 * near + .22 * lamp + .35 * youLight) * (1. - major) * (.4 + .6 * q) * dim * (1. + .6 * side) * (1. + .8 * shore) * under);
+  c = mix(c, mix(acc, uYouCol, clamp(you * .6, 0., 1.)), l * (.55 + .3 * near + .3 * lamp) * major * (.3 + .7 * q) * dim * (1. + .4 * side) * under);
   c += WARM * side * .03;
   c = mix(c, INK, clamp(evInk * .55, 0., 1.));
   c = mix(c, acc, clamp(evAcc * .85, 0., 1.));
