@@ -2,14 +2,29 @@
 /**
  * Hero background: slow topographic contour lines, every fifth line in the
  * accent. Bardhaman sits on a low hill, so the lines ring it, and a signal
- * pulses out from it. An HTML tag beside the hill names the place.
+ * ripples out from it. An HTML tag beside the hill names the place and its
+ * local time.
+ *
+ * Light: with `lat` and `lon`, the map follows the real sun over the town:
+ * full by day, warm and lit from one side around sunrise and sunset, dim at
+ * night with the town glowing like a lamp. So the clock needs no zone name.
+ * Add ?at=23:30 to the URL to see the map at another time of day.
+ *
+ * You: a second, softer light stands for the visitor, in the real direction
+ * of where they roughly are and in the colour of their own sky. See
+ * visitor.ts; ?from=52.4,4.9 shows it from somewhere else.
+ *
+ * Rings: the town sends out one ring each time something happens (an ad click,
+ * a new mark in the book, a commit pushed), passed on by the live feed as a
+ * "hub:pulse" event. To see one, run this in the console:
+ *   dispatchEvent(new CustomEvent("hub:pulse", { detail: { kind: "commit" } }))
  *
  * Raw WebGL (2, or 1 as a fallback), one full-screen triangle, one fragment
  * shader. No three.js. Add ?gl to the URL for a diagnostic overlay.
  *  - pixel ratio capped at 1.5, 30 fps cap
  *  - paused when off screen or when the tab is hidden
  *  - prefers-reduced-motion: a slow drift only (quarter speed, 15 fps, no
- *    pulses, ripple, grain flicker, pointer or scroll parallax)
+ *    rings, ripple, grain flicker, pointer or scroll parallax)
  *  - quiet mode: the field winds down to one still frame over about a second
  *  - resolution drops on slow GPUs; a lost GL context is rebuilt
  *  - the CSS gradient underneath is the fallback when WebGL is missing
@@ -28,21 +43,28 @@ interface Props {
   /** Optional; the home page leaves it out so only the town is named. */
   coords?: string;
   timeZone: string;
+  /** Where the place is, in degrees. With both, the map's light follows its sun. */
+  lat?: number;
+  lon?: number;
   /** Show the visitors' book's latest marks on the map. */
   pins?: boolean;
 }
-const { class: className, place, coords, timeZone, pins } = Astro.props;
+const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.props;
 ---
 
-<div class:list={["field", className]} data-contour data-tz={timeZone}>
+<div class:list={["field", className]} data-contour data-tz={timeZone} data-lat={lat} data-lon={lon}>
   <canvas aria-hidden="true"></canvas>
   <div class="mark" aria-hidden="true">
     <span class="tag">
       <span class="name">{place}</span>
       {coords && <span class="coords">{coords}</span>}
       <span class="clock" data-clock></span>
+      <!-- the visitor's line, when there's no room for it by their light -->
+      <span class="you-line" data-you-line></span>
     </span>
   </div>
+  <!-- the visitor's line, by their light (visitor.ts places it) -->
+  <div class="you" data-you aria-hidden="true"></div>
   <slot />
   {pins && <div class="pins" data-pins role="group" aria-label="Marks from the visitors' book"></div>}
 </div>
@@ -132,6 +154,67 @@ const { class: className, place, coords, timeZone, pins } = Astro.props;
 
   .clock:empty {
     display: none;
+  }
+
+  /*
+   * The visitor's line: "you", how far, the time gap. It shows once as their
+   * light comes up, then on hover or a tap near the light. In the town's tag
+   * it takes no room until it shows.
+   */
+  .you {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.35;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--muted);
+    text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg);
+    opacity: 0;
+    transition: opacity 0.9s ease;
+    pointer-events: none;
+  }
+
+  .you :global(b) {
+    font-weight: 400;
+    color: var(--ink);
+    letter-spacing: 0.12em;
+  }
+
+  .you.on {
+    opacity: 1;
+  }
+
+  .you-line {
+    max-height: 0;
+    overflow: hidden;
+    color: var(--ink);
+    opacity: 0;
+    transition: opacity 0.9s ease, max-height 0.5s ease;
+  }
+
+  .you-line.on {
+    max-height: 3em;
+    opacity: 1;
+  }
+
+  .you-line:empty {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .you,
+    .you-line {
+      transition: none;
+    }
   }
 
   /*
@@ -276,6 +359,8 @@ const { class: className, place, coords, timeZone, pins } = Astro.props;
 
 <script>
   import { api } from "~/utils/api";
+  import { TERRAIN_GLSL } from "./terrain";
+  import { lightFor, setupVisitor, sunAt } from "./visitor";
 
   // One shader, two dialects: WebGL2 where it exists, WebGL1 everywhere
   // else (older Android GPUs, some Linux drivers), like the old site.
@@ -303,30 +388,30 @@ uniform vec2 uMouse; uniform float uPull; uniform vec2 uMark; uniform float uScr
 uniform float uCalm;
 // visitors' marks: where each stands, how many there are, and how far they've risen
 uniform vec2 uPins[12]; uniform float uPinN; uniform float uPinA;
+// the sun over the town: how much daylight (0 night, 1 day), how much low warm
+// light (golden hour), and which side it comes from (1 east, -1 west)
+uniform float uDay; uniform float uGold; uniform float uSide;
+// rings for things that happen (cloudflare/hub.js): seconds since, and kind
+// (0 an ad click, 1 a new mark in the book, 2 a commit pushed)
+uniform vec2 uEv[6]; uniform float uEvN;
+// the visitor's light (visitor.ts): where it stands, how far it reaches, how
+// far it has come up, the colour of their sky and how much light it has
+uniform vec2 uYou; uniform float uYouR; uniform float uYouA; uniform vec3 uYouCol; uniform float uYouLit;
 const vec3 BG = vec3(15., 16., 13.) / 255.;
+const vec3 BG_NIGHT = vec3(9., 10., 12.) / 255.;
 const vec3 INK = vec3(236., 233., 224.) / 255.;
-float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
-float fbm(vec2 p){ float v = 0., a = .5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
-  for (int i = 0; i < 4; i++) { v += a * noise(p); p = m * p; a *= .5; } return v; }
-// a cheap two-octave noise, only used to bend the main field
-float warp(vec2 p){ return .65 * noise(p) + .35 * noise(p * 2.03 + 7.1); }
+const vec3 WARM = vec3(240., 128., 56.) / 255.;
+${TERRAIN_GLSL}
 // keeps the bottom-left, where the hero text sits, quieter
 float quiet(){ vec2 s = gl_FragCoord.xy / uRes; return smoothstep(.05, .95, s.x * .55 + s.y * .75); }
 void main(){
   vec2 p = gl_FragCoord.xy / uRes.y;
   float t = uTime;
   // the terrain scrolls a little slower than the page
-  vec2 sp = p + vec2(0., uScroll);
-  // slow domain warp: the land re-forms instead of only sliding
-  vec2 w = vec2(warp(sp * 1.3 + vec2(0., t * .045)), warp(sp * 1.3 + vec2(5.2, -t * .038))) - .5;
-  // narrow screens show less land, so draw it a little denser there
-  float k = mix(2.8, 2.1, smoothstep(.6, 1.2, uRes.x / uRes.y));
-  float h = fbm(sp * k + w * .9 + vec2(t * .028, -t * .02));
-  // Bardhaman: a low hill, so the lines close in rings around it
+  float h = land(p + vec2(0., uScroll), t, uRes.x / uRes.y);
+  // Bardhaman
   vec2 dm = p - uMark; float bd = length(dm);
-  h += .30 * exp(-bd * bd * 38.);
+  h += townHill(bd);
   // a slow signal travelling out from it, bending the nearest lines
   h += .012 * (1. - uCalm) * sin(bd * 62. - t * 1.4) * exp(-bd * 5.);
   // each visitor's mark is a small hill of its own
@@ -335,6 +420,25 @@ void main(){
     vec2 dp = p - uPins[i];
     h += .1 * uPinA * exp(-dot(dp, dp) * 650.);
   }
+  // each thing that happens sends one ring out from the town, pushing the
+  // lines as it passes; a commit's is wider and in the accent
+  float evInk = 0., evAcc = 0.;
+  for (int i = 0; i < 6; i++) {
+    if (float(i) >= uEvN) break;
+    float age = uEv[i].x;
+    float big = step(1.5, uEv[i].y);
+    float R = age * mix(.07, .11, big);
+    float fade = exp(-age * .45) * smoothstep(0., .2, age) * (1. - uCalm);
+    h += .02 * fade * exp(-(bd - R) * (bd - R) * 2500.) * mix(1., 1.6, big);
+    float line = (1. - smoothstep(0., .0035, abs(bd - R))) * fade;
+    evAcc = max(evAcc, line * big);
+    evInk = max(evInk, line * (1. - big) * mix(.5, .8, step(.5, uEv[i].y)));
+  }
+  // the visitor's light: a soft reach, breathing very slowly. The land rises
+  // a little toward it, so the lines gather on their side.
+  float yr = length(p - uYou) / uYouR;
+  float you = uYouA * exp(-yr * yr * 1.6) * (1. + .08 * (1. - uCalm) * sin(t * .5));
+  h += .05 * you;
   // the pointer raises the ground under it
   vec2 d = p - uMouse; h += .2 * uPull * exp(-38. * dot(d, d));
   float x = h * 15.;
@@ -344,26 +448,48 @@ void main(){
   float major = step(mod(floor(x + .5), 5.), .5);
   // the pointer also carries a soft light that brings the lines up under it
   float lamp = uPull * exp(-dot(d, d) * 30.);
-  float q = max(quiet(), lamp);
+  // the land dims at night, and the town lights the ground around it
+  float night = 1. - uDay;
+  float townLight = night * exp(-bd * bd * 14.);
+  // their light lifts the lines on their side, even when the town is dark
+  float youLight = you * mix(.45, 1., uYouLit);
+  float q = max(max(max(quiet(), lamp), townLight), youLight);
   float near = exp(-bd * bd * 22.);
-  vec3 c = BG;
-  c = mix(c, INK, l * (.10 + .08 * near + .22 * lamp) * (1. - major) * (.4 + .6 * q));
-  c = mix(c, uAccent, l * (.55 + .3 * near + .3 * lamp) * major * (.3 + .7 * q));
-  // the dot, a soft glow, and two staggered pulse rings
+  float dim = mix(.45, 1., uDay) + .7 * townLight + .8 * youLight;
+  // a low sun warms the side it shines from
+  float sx = clamp(gl_FragCoord.x / uRes.x, 0., 1.);
+  float side = uGold * mix(1. - sx, sx, step(0., uSide));
+  vec3 acc = mix(uAccent, WARM, uGold * .5);
+  // and the lines under it take a little of their sky's colour
+  vec3 ink = mix(INK, uYouCol, clamp(you * 1.1, 0., 1.));
+  vec3 c = mix(BG, BG_NIGHT, night);
+  c = mix(c, ink, l * (.10 + .08 * near + .22 * lamp + .35 * youLight) * (1. - major) * (.4 + .6 * q) * dim * (1. + .6 * side));
+  c = mix(c, mix(acc, uYouCol, clamp(you * .6, 0., 1.)), l * (.55 + .3 * near + .3 * lamp) * major * (.3 + .7 * q) * dim * (1. + .4 * side));
+  c += WARM * side * .03;
+  c = mix(c, INK, clamp(evInk * .55, 0., 1.));
+  c = mix(c, acc, clamp(evAcc * .85, 0., 1.));
+  // the dot and its glow, which widens into a lamp at night
   float core = 1. - smoothstep(.0055, .0085, bd);
-  float glow = exp(-bd * bd * 900.) * .35;
-  float r1 = fract(t * .2), r2 = fract(t * .2 + .5);
-  float ring = (1. - smoothstep(0., .003, abs(bd - r1 * .075))) * (1. - r1)
-             + (1. - smoothstep(0., .003, abs(bd - r2 * .075))) * (1. - r2);
-  c = mix(c, uAccent, clamp(max(core, ring * .55 * (1. - uCalm)) + glow, 0., 1.));
+  float glow = exp(-bd * bd * mix(900., 140., night)) * mix(.35, .55, night);
+  c = mix(c, acc, clamp(core + glow, 0., 1.));
   c += (hash(gl_FragCoord.xy + fract(t * 7.) * 100. * (1. - uCalm)) - .5) * .045;
   // fade to the page colour at the bottom edge
   c = mix(BG, c, smoothstep(0., .35, gl_FragCoord.y / uRes.y));
+  // a faint wash of their sky, after the fade, so a light low on the map
+  // still reads as a glow from past the edge
+  c += uYouCol * youLight * .12;
   FRAG = vec4(c, 1.);
 }`;
 
-  const UNIFORMS = ["uRes", "uTime", "uAccent", "uDpr", "uMouse", "uPull", "uMark", "uScroll", "uCalm", "uPinN", "uPinA"] as const;
+  const UNIFORMS = [
+    "uRes", "uTime", "uAccent", "uDpr", "uMouse", "uPull", "uMark", "uScroll", "uCalm", "uPinN", "uPinA",
+    "uDay", "uGold", "uSide", "uEvN", "uYou", "uYouR", "uYouA", "uYouCol", "uYouLit",
+  ] as const;
   const MAX_PINS = 12;
+  const MAX_RINGS = 6;
+  // how long a ring stays on the map, in seconds
+  const RING_LIFE = 9;
+  const RING_KINDS: Record<string, number> = { ad: 0, mark: 1, commit: 2 };
 
   type Mark = {
     id: number;
@@ -464,16 +590,27 @@ void main(){
   const ease = (from: number, to: number, rate: number, dt: number) =>
     from + (to - from) * (1 - Math.exp(-rate * dt));
 
-  function startClock(root: HTMLElement) {
+  const hhmm = (tz: string) =>
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+  /**
+   * The time on the map: now, or the time in ?at=HH:MM (in the town's zone),
+   * to preview the light at night or at dusk.
+   */
+  function clockSource(tz: string): () => Date {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(new URLSearchParams(location.search).get("at") ?? "");
+    if (!m || +m[1] > 23 || +m[2] > 59) return () => new Date();
+    const [hh, mm] = hhmm(tz).format(new Date()).split(":").map(Number);
+    const fixed = new Date(Date.now() + (+m[1] * 60 + +m[2] - (hh * 60 + mm)) * 60_000);
+    return () => fixed;
+  }
+
+  function startClock(root: HTMLElement, tz: string, now: () => Date) {
     const el = root.querySelector<HTMLElement>("[data-clock]");
     if (!el) return;
-    const fmt = new Intl.DateTimeFormat("en-GB", {
-      timeZone: root.dataset.tz || "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-    const tick = () => (el.textContent = `${fmt.format(new Date())} IST`);
+    const fmt = hhmm(tz);
+    // no zone name: the light on the map says whether it's day or night there
+    const tick = () => (el.textContent = fmt.format(now()));
     tick();
     setInterval(tick, 20_000);
   }
@@ -498,9 +635,15 @@ void main(){
   }
 
   function mount(root: HTMLElement) {
-    startClock(root);
+    const tz = root.dataset.tz || "Asia/Kolkata";
+    const now = clockSource(tz);
+    startClock(root, tz, now);
     const report = debugPanel(root);
-    const pins = setupPins(root, () => (dirty = true));
+    let pinsMoved = () => {};
+    const pins = setupPins(root, () => {
+      dirty = true;
+      pinsMoved();
+    });
     // set by the WebGL part below, if there is one
     let dirty = true;
 
@@ -522,6 +665,7 @@ void main(){
 
     let U = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
     let uPins: WebGLUniformLocation | null = null;
+    let uEv: WebGLUniformLocation | null = null;
 
     /** Compile, link and upload everything. Run again after a lost context. */
     const setup = () => {
@@ -556,6 +700,7 @@ void main(){
       g.useProgram(prog);
       U = Object.fromEntries(UNIFORMS.map((n) => [n, g.getUniformLocation(prog, n)])) as typeof U;
       uPins = g.getUniformLocation(prog, "uPins[0]");
+      uEv = g.getUniformLocation(prog, "uEv[0]");
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
       g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
       g.enableVertexAttribArray(0);
@@ -623,6 +768,7 @@ void main(){
       const fy = parseFloat(cs.getPropertyValue("--my")) / 100 || 0.34;
       mark[0] = (fx * w) / h;
       mark[1] = 1 - fy;
+      you?.layout();
       dirty = true;
     };
     new ResizeObserver(resize).observe(root);
@@ -661,6 +807,50 @@ void main(){
     reduced.addEventListener("change", redraw);
     document.addEventListener("quietchange", redraw);
 
+    // The light follows the real sun over the town, checked once a minute.
+    // Without coordinates it stays full day, as before.
+    const lat = parseFloat(root.dataset.lat ?? ""), lon = parseFloat(root.dataset.lon ?? "");
+    let sun = { day: 1, gold: 0, side: 1 };
+    const updateSun = () => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const s = sunAt(now(), lat, lon);
+      sun = { ...lightFor(s.elevation), side: s.morning ? 1 : -1 };
+      dirty = true;
+      report?.("sun", `${s.elevation.toFixed(1)}° (${s.morning ? "morning" : "afternoon"}), day ${sun.day.toFixed(2)}, gold ${sun.gold.toFixed(2)}`);
+    };
+    updateSun();
+    setInterval(updateSun, 60_000);
+
+    // The visitor's own light, in the direction of where they are. Needs the
+    // town's position to aim from.
+    const you = Number.isFinite(lat) && Number.isFinite(lon)
+      ? setupVisitor(root, { lat, lon, tz, now, changed: () => (dirty = true), report })
+      : null;
+    // the pins take room the visitor's line has to keep clear of
+    pinsMoved = () => you?.layout();
+
+    // Rings: the live feed (src/broadcast/load.ts) passes on each thing that
+    // happens. None while quiet mode holds the field still; reduced motion
+    // gets none either (the shader hides them).
+    const rings: { born: number; kind: number }[] = [];
+    const ringU = new Float32Array(MAX_RINGS * 2);
+    addEventListener("hub:pulse", (e) => {
+      const kind = RING_KINDS[(e as CustomEvent<{ kind?: string }>).detail?.kind ?? ""];
+      if (kind === undefined || still()) return;
+      rings.push({ born: performance.now(), kind });
+      if (rings.length > MAX_RINGS) rings.shift();
+      report?.("ring", Object.keys(RING_KINDS)[kind]);
+    });
+    const ringUniforms = () => {
+      const ms = performance.now();
+      while (rings.length && ms - rings[0].born > RING_LIFE * 1000) rings.shift();
+      rings.forEach((r, i) => {
+        ringU[i * 2] = (ms - r.born) / 1000;
+        ringU[i * 2 + 1] = r.kind;
+      });
+      return rings.length;
+    };
+
     const draw = () => {
       g.uniform2f(U.uRes, canvas.width, canvas.height);
       g.uniform1f(U.uTime, t);
@@ -673,6 +863,17 @@ void main(){
       g.uniform2fv(uPins, pins.shader(w, h));
       g.uniform1f(U.uPinN, pins.count());
       g.uniform1f(U.uPinA, pinA);
+      g.uniform1f(U.uDay, sun.day);
+      g.uniform1f(U.uGold, sun.gold);
+      g.uniform1f(U.uSide, sun.side);
+      g.uniform1f(U.uEvN, ringUniforms());
+      g.uniform2fv(uEv, ringU);
+      const y = you?.u;
+      g.uniform2f(U.uYou, y?.x ?? 0, y?.y ?? 0);
+      g.uniform1f(U.uYouR, y?.r ?? 1);
+      g.uniform1f(U.uYouA, y?.a ?? 0);
+      g.uniform3f(U.uYouCol, y?.col[0] ?? 1, y?.col[1] ?? 1, y?.col[2] ?? 1);
+      g.uniform1f(U.uYouLit, y?.lit ?? 1);
       g.drawArrays(g.TRIANGLES, 0, 3);
       draws++;
     };
@@ -709,6 +910,8 @@ void main(){
       // A fixed, pleasant frame rather than t = 0.
       if (isStill && t === 0) t = 12;
       t += dt * speed;
+      // when the field stands still, the visitor's light just appears where it goes
+      you?.step(dt, isStill && speed === 0);
       if (pins.count()) {
         pinA = speed ? ease(pinA, 1, 1.5, dt) : 1;
         if (pinA > 0.995) pinA = 1;

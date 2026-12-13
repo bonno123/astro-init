@@ -7,6 +7,8 @@
 //
 // Strokes are stored as small integer vectors, never as images.
 
+import { pulse } from "./pulse.js";
+
 const GRID = 1000;
 const MAX_STROKES = 60;
 const MAX_POINTS = 1500;
@@ -177,6 +179,8 @@ export async function handleMarks(request, env, url, cors) {
     if (!sql || !Number.isInteger(id)) return json({ error: "Need an id and a known action." }, 400, cors);
     const r = await db.prepare(sql).bind(id).run();
     if (!r.meta?.changes) return json({ error: "No such mark." }, 404, cors);
+    // a new mark on the map rings on every open home page
+    if (action === "approve") await pulse(env, "mark");
     return json({ success: true }, 200, cors);
   }
 

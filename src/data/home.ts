@@ -22,6 +22,9 @@ export const site = {
   /** Shown under the name: the Bangla word, then the rest of the line. */
   tagline: { bn: "ধীরে", rest: " — slowly, from Bardhaman." },
   place: "Bardhaman",
+  /** Where the town is. The hero map's light follows the sun there. */
+  lat: 23.23,
+  lon: 87.86,
   timeZone: "Asia/Kolkata",
   email: contactEmail(),
   /** Said in the say-hi dialog: "replies within N days". */

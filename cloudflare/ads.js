@@ -7,6 +7,8 @@
 // and a click when the visitor opens the app. The POST takes a text/plain
 // body, so the browser sends it without a preflight (and sendBeacon works).
 
+import { pulse } from "./pulse.js";
+
 const KINDS = new Set(["view", "click"]);
 
 const json = (data, status, cors) =>
@@ -53,6 +55,8 @@ export async function handleAds(request, env, url, cors) {
       .run();
     const counted = Boolean(seen.meta?.changes);
     if (counted) await db.prepare("UPDATE ad_counts SET n = n + 1 WHERE kind = ?").bind(kind).run();
+    // a click that counted rings on every open home page's map
+    if (counted && kind === "click") await pulse(env, "ad");
     return json({ ...(await totals(db)), counted }, 200, cors);
   }
 

@@ -4,12 +4,21 @@
 // An alarm does the same at the next start or end time, so a scheduled one
 // appears and disappears on time on pages that are already open.
 //
+// It also carries pulses (pulse.js): a short { pulse: { kind } } to every
+// page when something happens, so the hero map can ring. Pages that don't
+// know pulses ignore them, since they carry no "broadcast".
+//
 // Free plan: only SQLite-backed objects (new_sqlite_classes in wrangler.toml).
 // The sockets use the Hibernation API, so an idle connection costs nothing,
 // and the page's keep-alive "ping" gets its "pong" without waking the object.
 
 import { DurableObject } from "cloudflare:workers";
 import { LIVE_SQL, toPublic } from "./broadcasts.js";
+import { PULSE_KINDS } from "./pulse.js";
+
+// A burst of the same kind (a webhook GitHub retries, two clicks at once)
+// makes one ring, not several on top of each other.
+const PULSE_GAP_MS = 3000;
 
 // The earliest start or end still to come, among the ones that are on.
 const NEXT_SQL = `
@@ -23,6 +32,8 @@ export class BroadcastHub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    // In memory only: forgetting it when the object sleeps costs at most one extra ring.
+    this.lastPulse = {};
   }
 
   async fetch(request) {
@@ -55,6 +66,24 @@ export class BroadcastHub extends DurableObject {
       }
     }
     await this.schedule();
+    return sockets.length;
+  }
+
+  /** A ring on every open page's map. Returns how many pages got it. */
+  pulse(kind) {
+    if (!PULSE_KINDS.has(kind)) return 0;
+    const now = Date.now();
+    if (now - (this.lastPulse[kind] ?? 0) < PULSE_GAP_MS) return 0;
+    this.lastPulse[kind] = now;
+    const msg = JSON.stringify({ pulse: { kind } });
+    const sockets = this.ctx.getWebSockets();
+    for (const ws of sockets) {
+      try {
+        ws.send(msg);
+      } catch {
+        /* already gone */
+      }
+    }
     return sockets.length;
   }
 

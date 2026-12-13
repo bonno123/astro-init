@@ -14,7 +14,7 @@ interface Props {
 const { title, metaDescription, bare, noTrack } = Astro.props;
 const fullTitle = bare ? title : `${title} · Avik Banik`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-// 1200x630, rendered from the hero shader. Regenerate if the hero changes.
+// 1200x630, drawn at build time from the hero's own land and words (src/og/render.ts).
 const ogImage = new URL("/og.jpg", Astro.site).href;
 ---
 

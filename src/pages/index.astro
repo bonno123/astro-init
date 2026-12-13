@@ -18,8 +18,8 @@ const [latest, ...older] = posts;
   title={`${site.name} · ${site.role.toLowerCase()}`}
   metaDescription={`${site.name} makes websites and apps. Lately ${vm.name}: ${vm.quote.toLowerCase()}`}
 >
-  <ContourField class="hero" place={site.place} timeZone={site.timeZone} pins>
-    <header class="top">
+  <ContourField class="hero" place={site.place} timeZone={site.timeZone} lat={site.lat} lon={site.lon} pins>
+    <header class="top" data-keep-clear>
       <a href="/" class="mono home" aria-current="page">{site.domain}</a>
       <nav aria-label="Sections" class="nav">
         <a href="#visiblemoney">visiblemoney</a>
@@ -34,7 +34,7 @@ const [latest, ...older] = posts;
         </button>
       </div>
     </header>
-    <div class="intro">
+    <div class="intro" data-keep-clear>
       <p class="kicker">{site.kicker}</p>
       <h1><span class="name">{site.name}</span></h1>
       <p class="tagline"><span class="bn" lang="bn">{site.tagline.bn}</span>{site.tagline.rest}</p>
