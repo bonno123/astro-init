@@ -16,7 +16,7 @@ Old URLs (`/about`, `/contact`, `/projects`, …) redirect to sections of the ho
 
 - `src/`: pages, the quiet layout, components and styles
 - `src/utils/api.ts`: the fetch helper. It calls `PUBLIC_API_ENDPOINT`.
-- `cloudflare/worker.js`: the Worker entry point. It routes `/api/marks*` to `cloudflare/marks.js` and `/api/broadcast*` and `/api/admin/broadcasts*` to `cloudflare/broadcasts.js`. It also exports `BroadcastHub` (`cloudflare/hub.js`), the Durable Object that holds the live connections and pushes each change, and at each scheduled start and end.
+- `cloudflare/worker.js`: the Worker entry point. It routes `/api/marks*` to `cloudflare/marks.js`, `/api/where` (the visitor's rough position, rounded to whole degrees and never stored, for the light on the home page's map) to `cloudflare/where.js`, and `/api/broadcast*` and `/api/admin/broadcasts*` to `cloudflare/broadcasts.js`. It also exports `BroadcastHub` (`cloudflare/hub.js`), the Durable Object that holds the live connections and pushes each change, and at each scheduled start and end.
 - `cloudflare/migrations/`: the schema for the visitors' book (`marks`) and broadcasts (`broadcasts`)
 - `src/broadcast/`: the broadcast overlay. `load.ts` runs on every home page view; `show.ts` (the shell) and one renderer per kind (`greeting.ts`, `video.ts`, `shader.ts`) load only when one is live. `shadertoy.ts` runs shaders the way shadertoy.com does; `shaders/README.md` says how to add one. A new kind needs a renderer there and a validator in `cloudflare/broadcasts.js`.
 - `migrations/`: the older D1 schema (messages, bookings, contact messages)

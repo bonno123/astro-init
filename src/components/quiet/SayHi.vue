@@ -2,10 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "~/utils/api";
 
+/**
+ * Say hi, as a dialog: a bottom sheet on a phone, a centred dialog from 900px.
+ * Anything marked data-say-hi opens it (the footer button, the hero's "open to
+ * work"). Those are mailto links, so without JavaScript they still work.
+ */
 const props = defineProps<{
   contactEmail: string;
-  place: string;
-  timeZone: string;
   replyWithinDays: number;
 }>();
 
@@ -42,31 +45,9 @@ const valid = computed(
   () => name.value.trim() && /^\S+@\S+\.\S+$/.test(email.value.trim()) && message.value.trim().length >= 2 && remaining.value >= 0,
 );
 
-/* ---------- local clock ---------- */
-// null until mounted, so the server-rendered HTML never disagrees with the browser's clock
-const now = ref<Date | null>(null);
-let tick: number | undefined;
-const clock = computed(() =>
-  now.value &&
-  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: props.timeZone }).format(now.value),
-);
-const status = computed(() => {
-  if (!now.value) return "";
-  const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: props.timeZone }).format(now.value));
-  if (h < 7) return "probably asleep";
-  if (h < 9) return "morning chai";
-  if (h < 13) return "probably working";
-  if (h < 14) return "lunch";
-  if (h < 19) return "probably working";
-  if (h < 23) return "probably reading";
-  return "probably asleep";
-});
-
 /* ---------- draft ---------- */
 let saveTimer: number | undefined;
 onMounted(() => {
-  now.value = new Date();
-  tick = window.setInterval(() => (now.value = new Date()), 30_000);
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
     if (d) {
@@ -82,7 +63,6 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => {
-  window.clearInterval(tick);
   window.clearTimeout(saveTimer);
   mq?.removeEventListener("change", syncPhone);
   document.removeEventListener("click", onDocClick);
@@ -121,9 +101,9 @@ async function copy(text: string, what: "email" | "message") {
   }
 }
 
-function callLine() {
+function callLine(tz = "") {
   if (!wantsCall.value) return "no";
-  return slots.value.length ? `${SLOTS.filter((s) => slots.value.includes(s)).join(", ")} IST` : "any time IST";
+  return (slots.value.length ? SLOTS.filter((s) => slots.value.includes(s)).join(", ") : "any time") + tz;
 }
 
 function fmtDay(d: Date) {
@@ -139,7 +119,7 @@ async function send() {
   state.value = "sending";
   const about = INTENTS.find((i) => i.id === intent.value)!.label;
   const call = callLine();
-  const body = wantsCall.value ? `${message.value.trim()}\n\n— A call would help: ${call}` : message.value.trim();
+  const body = wantsCall.value ? `${message.value.trim()}\n\n— A call would help: ${callLine(" IST")}` : message.value.trim();
   try {
     const res = await api<{ messageId?: string }>("/api/contact-message", {
       method: "POST",
@@ -168,9 +148,8 @@ async function send() {
   }
 }
 
-/* ---------- phone: contact rows + bottom sheet ---------- */
-// Below 900px the form lives in a <dialog> that slides up. Server HTML is the
-// desktop layout, so without JavaScript the form is simply inline.
+/* ---------- the dialog: contact rows, then the form ---------- */
+// `phone` only decides whether the header can be dragged down to close.
 const phone = ref(false);
 const mode = ref<"menu" | "write">("menu");
 const sheetEl = ref<HTMLDialogElement | null>(null);
@@ -218,14 +197,20 @@ function onSheetClose() {
   mode.value = "menu";
 }
 
-// a tap on the dimmed backdrop lands on the dialog itself
+// a click on the dimmed backdrop lands on the dialog itself
 function onSheetClick(e: MouseEvent) {
-  if (phone.value && e.target === sheetEl.value) closeSheet();
+  if (e.target === sheetEl.value) closeSheet();
 }
 
-// any link marked data-say-hi (dock, hero chip) opens the sheet on a phone
+// Esc: play the same closing animation instead of vanishing
+function onSheetCancel(e: Event) {
+  e.preventDefault();
+  closeSheet();
+}
+
+// any link marked data-say-hi opens the dialog
 function onDocClick(e: MouseEvent) {
-  if (!phone.value || e.defaultPrevented) return;
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   if (!(e.target as Element | null)?.closest?.("[data-say-hi]")) return;
   e.preventDefault();
   openSheet("menu");
@@ -236,7 +221,7 @@ let dragY0 = 0;
 let dragDy = 0;
 let dragging = false;
 function dragStart(e: PointerEvent) {
-  if ((e.target as Element).closest("button")) return;
+  if (!phone.value || (e.target as Element).closest("button")) return;
   dragging = true;
   dragY0 = e.clientY;
   dragDy = 0;
@@ -273,54 +258,31 @@ function writeAnother() {
 </script>
 
 <template>
-  <div class="hi">
-    <!-- Email first -->
-    <div class="email">
-      <p class="lead">Email is best.</p>
-      <ul v-if="phone" class="rows">
-        <li v-for="r in rows" :key="r.id">
-          <component :is="r.href ? 'a' : 'button'" :href="r.href" :type="r.href ? undefined : 'button'" class="row" @click="!r.href && rowAction(r.id)">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS[r.icon]" :key="d" :d="d" /></svg>
-            <span class="rtext"><span class="rlabel">{{ r.label }}</span><span class="rsub">{{ r.sub }}</span></span>
-            <span v-if="r.arrow" class="rarrow" aria-hidden="true">→</span>
-          </component>
-        </li>
-      </ul>
-      <div v-else class="pill">
-        <a :href="`mailto:${contactEmail}`">{{ contactEmail }}</a>
-        <button type="button" class="ghost" @click="copy(contactEmail, 'email')" :aria-label="`Copy ${contactEmail}`">
-          {{ copied === "email" ? "copied" : "copy" }}
-        </button>
-      </div>
-      <p class="meta clock">
-        <span class="up">{{ place }}</span><span v-if="clock">&nbsp;{{ clock }} IST · {{ status }}</span>
-      </p>
-    </div>
-
-    <component
-      :is="phone ? 'dialog' : 'div'"
-      ref="sheetEl"
-      :class="{ sheet: phone, write: phone && mode === 'write' }"
-      :data-sheet="phone ? '' : undefined"
-      :aria-labelledby="phone ? 'sayhi-sheet-title' : undefined"
-      @close="onSheetClose"
-      @click="onSheetClick"
-    >
-    <div :class="{ 'sheet-in': phone }">
-    <div v-if="phone" class="sheet-head" @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd">
+  <dialog
+    ref="sheetEl"
+    class="sheet"
+    :class="{ write: mode === 'write' }"
+    data-sheet
+    aria-labelledby="sayhi-sheet-title"
+    @close="onSheetClose"
+    @cancel="onSheetCancel"
+    @click="onSheetClick"
+  >
+    <div class="sheet-in">
+    <div class="sheet-head" @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd">
       <span class="handle" aria-hidden="true"></span>
       <div class="stitle-row">
+        <button v-if="mode === 'write'" type="button" class="x back" aria-label="Back" @click="mode = 'menu'">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
         <h2 id="sayhi-sheet-title" class="stitle">{{ mode === "write" ? "Write it here" : "Say hi" }}</h2>
         <button type="button" class="x" aria-label="Close" @click="closeSheet">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
-      <p class="meta clock">
-        <span class="up">{{ place }}</span><span v-if="clock">&nbsp;{{ clock }} IST · {{ status }}</span>
-      </p>
     </div>
 
-    <ul v-if="phone && mode === 'menu'" class="rows">
+    <ul v-if="mode === 'menu'" class="rows">
       <li v-for="r in rows" :key="r.id">
         <component :is="r.href ? 'a' : 'button'" :href="r.href" :type="r.href ? undefined : 'button'" class="row" @click="!r.href && rowAction(r.id)">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS[r.icon]" :key="d" :d="d" /></svg>
@@ -354,7 +316,6 @@ function writeAnother() {
 
     <!-- Form -->
     <form v-else class="form" novalidate @submit.prevent="send">
-      <span v-if="!phone" class="label">Or write it here</span>
 
       <fieldset class="chips">
         <legend class="sr-only">What is it about?</legend>
@@ -396,7 +357,7 @@ function writeAnother() {
           <span>A call would help</span>
         </label>
         <div v-if="wantsCall" class="slots">
-          <div class="chips" role="group" aria-label="Best time of day, IST">
+          <div class="chips" role="group" aria-label="Best time of day">
             <button
               v-for="s in SLOTS"
               :key="s"
@@ -409,7 +370,7 @@ function writeAnother() {
               {{ s }}
             </button>
           </div>
-          <p class="meta">In IST. I'll email two real slots.</p>
+          <p class="meta">I'll email two real slots.</p>
         </div>
       </div>
 
@@ -434,54 +395,10 @@ function writeAnother() {
     </form>
     </template>
     </div>
-    </component>
-  </div>
+  </dialog>
 </template>
 
 <style scoped>
-.hi {
-  display: flex;
-  flex-direction: column;
-  gap: 40px;
-  max-width: 640px;
-}
-
-.lead {
-  font-family: var(--font-serif);
-  font-size: 26px;
-  line-height: 1.2;
-}
-
-.email {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.pill {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 0 6px 0 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 22px;
-}
-
-.pill a {
-  font-size: 16px;
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.clock .up {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
 .ghost {
   display: inline-flex;
   align-items: center;
@@ -822,7 +739,7 @@ dd {
   color: var(--accent);
 }
 
-/* ---------- phone: contact rows ---------- */
+/* ---------- contact rows ---------- */
 .rows {
   list-style: none;
   margin: 0;
@@ -993,7 +910,15 @@ dd {
 .stitle-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
+}
+
+.stitle {
+  flex: 1;
+}
+
+.back {
+  margin: 0 0 0 -10px;
 }
 
 .stitle {
@@ -1018,6 +943,7 @@ dd {
 }
 
 .x path {
+  fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-linecap: round;
@@ -1025,6 +951,62 @@ dd {
 
 .x:hover {
   color: var(--accent);
+}
+
+/* ---------- desktop: a centred dialog ---------- */
+@media (min-width: 900px) {
+  .sheet,
+  .sheet.write {
+    inset: 0;
+    width: min(520px, calc(100vw - 48px));
+    height: fit-content;
+    max-height: min(760px, calc(100dvh - 64px));
+    margin: auto;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+
+  .sheet[open] {
+    animation: dialog-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .sheet.leaving {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  .sheet-in {
+    padding: 0 28px 28px;
+  }
+
+  .sheet-head {
+    margin: 0 -28px;
+    padding: 18px 28px 14px;
+    cursor: auto;
+    touch-action: auto;
+  }
+
+  .handle {
+    display: none;
+  }
+
+  .row:hover {
+    background: rgb(236 233 224 / 0.03);
+  }
+
+  .row:hover .rlabel,
+  .row:hover .rarrow {
+    color: var(--accent);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

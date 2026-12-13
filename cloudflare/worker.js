@@ -2,6 +2,9 @@ import { handleMarks } from "./marks.js";
 import { handleBroadcasts } from "./broadcasts.js";
 import { handleBinance, refreshBinance } from "./binance.js";
 import { handleBinanceAdmin } from "./binance-admin.js";
+import { handleAds, pruneAdSeen } from "./ads.js";
+import { handleGithub } from "./github.js";
+import { handleWhere } from "./where.js";
 
 // Durable Object classes have to be exported from the Worker's main module.
 export { BroadcastHub } from "./hub.js";
@@ -64,9 +67,27 @@ export default {
         
         // API endpoints
         try {
+            // GitHub's push webhook: a commit rings on the home page's map
+            if (url.pathname === "/api/hooks/github") {
+                const res = await handleGithub(request, env, url);
+                if (res) return res;
+            }
+
+            // Roughly where the visitor is, rounded, for the light on the map
+            if (url.pathname === "/api/where") {
+                const res = handleWhere(request, corsHeaders);
+                if (res) return res;
+            }
+
             // Visitors' book
             if (url.pathname === "/api/marks" || url.pathname.startsWith("/api/admin/marks")) {
                 const res = await handleMarks(request, env, url, corsHeaders);
+                if (res) return res;
+            }
+
+            // The VisibleMoney banner's own view and click counts
+            if (url.pathname === "/api/ad") {
+                const res = await handleAds(request, env, url, corsHeaders);
                 if (res) return res;
             }
 
@@ -329,8 +350,10 @@ export default {
         }
     },
 
-    // Cron (wrangler.toml [triggers]): keep the Binance snapshot fresh between visits.
+    // Cron (wrangler.toml [triggers]): keep the Binance snapshot fresh between
+    // visits, and forget yesterday's banner visitors.
     async scheduled(event, env, ctx) {
         ctx.waitUntil(refreshBinance(env));
+        ctx.waitUntil(pruneAdSeen(env).catch((e) => console.error("ad prune failed", e)));
     }
 }

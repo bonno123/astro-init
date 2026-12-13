@@ -5,6 +5,10 @@
 // it asks once over plain HTTP instead, as it did before there was a feed.
 // The page's HTML never changes, so crawlers see the same page with or without one.
 // This file stays small: the overlay and its renderers load only when one is live.
+//
+// The same feed also sends pulses, { pulse: { kind } }, when something happens
+// (an ad click, a mark approved, a commit pushed). Those go out as a
+// "hub:pulse" event on window, and the hero map rings for each one.
 
 import { API_BASE } from "~/utils/api";
 import type { Broadcast, Shown } from "./types";
@@ -137,6 +141,17 @@ function read(data: unknown): Broadcast | null | undefined {
   }
 }
 
+/** The kind of a pulse message, or null for anything else. */
+function pulseKind(data: unknown): string | null {
+  if (typeof data !== "string" || !data.includes('"pulse"')) return null;
+  try {
+    const kind = JSON.parse(data)?.pulse?.kind;
+    return typeof kind === "string" && /^[a-z]{1,20}$/.test(kind) ? kind : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The fallback: one plain request, as before the live feed. */
 async function askOnce() {
   try {
@@ -172,6 +187,11 @@ function live() {
     };
     s.onmessage = (e) => {
       if (e.data === "pong") return;
+      const kind = pulseKind(e.data);
+      if (kind) {
+        dispatchEvent(new CustomEvent("hub:pulse", { detail: { kind } }));
+        return;
+      }
       const b = read(e.data);
       if (b !== undefined) apply(b);
     };

@@ -1,4 +1,6 @@
 ---
+import { site } from "~/data/home";
+import SayHi from "./SayHi.vue";
 
 // The site is rebuilt on every push, so the build time is "last touched".
 const built = new Date();
@@ -7,11 +9,17 @@ const builtLabel = new Intl.DateTimeFormat("en-GB", { month: "short", year: "num
 
 <footer class="foot">
   <span class="meta">
-    Taught, mostly, by friends. ·
-    West Bengal ·
-    <span data-touched={built.toISOString()}>updated {builtLabel}</span>
+    Taught, mostly, by friends.{" · "}<span data-touched={built.toISOString()}>updated {builtLabel}</span>
   </span>
-  <button type="button" class="quiet" data-quiet-toggle aria-pressed="false">quiet mode</button>
+  <span class="meta reach">
+    <a href={site.links.github} rel="noopener" target="_blank">github</a>
+  </span>
+  <div class="buttons">
+    <!-- Opens the say-hi dialog; a plain email link until it has loaded. -->
+    <a class="hi" href={`mailto:${site.email}`} data-say-hi><span class="dot" aria-hidden="true"></span>say hi</a>
+    <button type="button" class="quiet" data-quiet-toggle aria-pressed="false">quiet mode</button>
+  </div>
+  <SayHi client:idle contactEmail={site.email} replyWithinDays={site.replyWithinDays} />
 </footer>
 
 <style>
@@ -25,6 +33,56 @@ const builtLabel = new Intl.DateTimeFormat("en-GB", { month: "short", year: "num
     align-items: center;
     gap: 16px;
     border-top: 1px solid var(--line);
+  }
+
+  .reach {
+    display: inline-flex;
+    gap: 16px;
+    margin-left: auto;
+  }
+
+  .reach a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .reach a:hover,
+  .reach a:focus-visible {
+    color: var(--accent);
+  }
+
+  .buttons {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Say hi: the quiet-mode pill's shape, in the accent, with a small dot. */
+  .hi {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 16px;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-decoration: none;
+  }
+
+  .hi:hover,
+  .hi:focus-visible {
+    border-color: var(--accent);
+    background: rgb(224 168 69 / 0.06);
+  }
+
+  .hi .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
   .quiet {
