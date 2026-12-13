@@ -4,7 +4,7 @@
  * (components/quiet/terrain.ts), traced into SVG paths, and the words are
  * the hero's, set in the site's fonts. The ground between the lines (bands,
  * lit slopes, water) is worked out per pixel the same way and laid under them
- * as an image, and the hero's grid crosses and scale bar
+ * as an image, and the hero's grid crosses, scale bar and compass needle
  * come from the same numbers. So the preview shows the land a
  * visitor sees when the page opens, and follows the hero's words.
  *
@@ -63,7 +63,7 @@ function margins() {
   ];
   // the scale on the tagline's line, out at the right margin
   const g = graticule(W, H, [tx, ty], site.lat, site.lon, keep, { right: W - LEFT, rows: [TAGLINE_Y - 8] });
-  return gridSvg(g, { ink: MUTED, halo: BG, mono: "Geist Mono" });
+  return gridSvg(g, { ink: MUTED, halo: BG, mono: "Geist Mono", needle: true });
 }
 
 function card(groundHref: string) {

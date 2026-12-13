@@ -43,6 +43,8 @@
  * finger) raises the ground under it and eases back when it leaves.
  * Scrolling moves the terrain a little slower than the page.
  */
+import { NEEDLE_RED, needlePaths } from "./graticule";
+
 interface Props {
   class?: string;
   place: string;
@@ -56,11 +58,33 @@ interface Props {
   pins?: boolean;
 }
 const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.props;
+
+// The compass needle's outline through one ripple, for SMIL to step through.
+const ripple = Array.from({ length: 9 }, (_, i) => needlePaths(((i % 8) / 8) * Math.PI * 2, 0.32));
+const still = needlePaths();
 ---
 
 <div class:list={["field", className]} data-contour data-tz={timeZone} data-lat={lat} data-lon={lon}>
   <canvas aria-hidden="true"></canvas>
   {lat !== undefined && lon !== undefined && <svg class="grid" data-grid aria-hidden="true"></svg>}
+  {
+    lat !== undefined && lon !== undefined && (
+      <span class="compass" data-compass hidden aria-hidden="true">
+        <svg viewBox="-12 -12 24 24">
+          <g class="north">
+            <g class="sway">
+              <path class="s" d={still.south}>
+                <animate attributeName="d" dur="5.3s" repeatCount="indefinite" values={ripple.map((r) => r.south).join(";")} />
+              </path>
+              <path class="n" d={still.north} fill={NEEDLE_RED}>
+                <animate attributeName="d" dur="5.3s" repeatCount="indefinite" values={ripple.map((r) => r.north).join(";")} />
+              </path>
+            </g>
+          </g>
+        </svg>
+      </span>
+    )
+  }
   <div class="mark" aria-hidden="true">
     <span class="tag">
       <span class="name">{place}</span>
@@ -135,14 +159,96 @@ const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.prop
     opacity: 0.8;
   }
 
+  /*
+   * The compass needle, left of the scale. Its outline ripples (SMIL, in the
+   * markup) and it sways a degree or two, as if on water; --north turns it to
+   * true north on a phone with a compass. A tap target only where a tap is
+   * needed to ask for the compass (iPhone).
+   */
+  .compass {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 3;
+    width: 32px;
+    height: 32px;
+    margin: -16px 0 0 -16px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .compass.on {
+    opacity: 0.85;
+  }
+
+  .compass[role="button"] {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .compass[role="button"]:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .compass svg {
+    width: 24px;
+    height: 24px;
+    overflow: visible;
+  }
+
+  .compass .north {
+    transform: rotate(var(--north, 0deg));
+  }
+
+  .compass .sway {
+    animation: sway 7.3s ease-in-out infinite;
+  }
+
+  .compass .s {
+    fill: currentColor;
+    fill-opacity: 0.7;
+  }
+
+  @keyframes sway {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    22% {
+      transform: rotate(2.4deg);
+    }
+    48% {
+      transform: rotate(-1.7deg);
+    }
+    74% {
+      transform: rotate(1.1deg);
+    }
+  }
+
+  :global(html[data-quiet]) .compass .sway {
+    animation: none;
+  }
+
   .grid :global(text) {
     font-family: var(--font-mono);
     stroke: var(--bg);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .grid {
+    .grid,
+    .compass {
       transition: none;
+    }
+
+    .compass .sway {
+      animation: none;
     }
   }
 
@@ -715,8 +821,94 @@ void main(){
     return out;
   }
 
+  /**
+   * The compass needle: placed by the grid, turned to true north by the
+   * phone's compass where there is one, and still (pointing up, which is the
+   * map's north) everywhere else. Android sends the heading unasked; an
+   * iPhone asks first, so there the needle is a button that asks on a tap.
+   * Returns where to put it.
+   */
+  function setupCompass(root: HTMLElement) {
+    const el = root.querySelector<HTMLElement>("[data-compass]");
+    const svg = el?.querySelector("svg");
+    if (!el || !svg) return () => {};
+
+    // the ripple only runs while the hero is on screen and motion is welcome
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let onScreen = true;
+    const ripple = () => {
+      const run = onScreen && !reduced.matches && !document.documentElement.hasAttribute("data-quiet");
+      if (run) svg.unpauseAnimations();
+      else svg.pauseAnimations();
+    };
+    new IntersectionObserver(([e]) => {
+      onScreen = e.isIntersecting;
+      ripple();
+    }).observe(root);
+    new MutationObserver(ripple).observe(document.documentElement, { attributes: true, attributeFilter: ["data-quiet"] });
+    reduced.addEventListener("change", ripple);
+    ripple();
+
+    // The heading of the top of the screen, clockwise from true north, eased
+    // so the needle settles the way a real one does. `turn` is kept unwrapped
+    // so it never spins the long way round past 360.
+    let turn = 0, live = false;
+    const screenAngle = () => screen.orientation?.angle ?? Number((window as { orientation?: number }).orientation ?? 0);
+    const heading = (deg: number) => {
+      const want = -(deg + screenAngle());
+      const d = ((((want - turn) % 360) + 540) % 360) - 180;
+      turn += live ? d * 0.12 : d;
+      live = true;
+      el.style.setProperty("--north", `${turn.toFixed(1)}deg`);
+    };
+    // Android, Chrome: alpha is counter-clockwise from north
+    window.addEventListener("deviceorientationabsolute", (e: DeviceOrientationEvent) => {
+      if (e.alpha !== null) heading(360 - e.alpha);
+    });
+    // iPhone: Safari's own compass heading, clockwise, once allowed. The
+    // global is missing on plain-http pages (a dev server on the LAN), so
+    // read it off window rather than by name.
+    const DOE = (window as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
+    const ask = DOE?.requestPermission?.bind(DOE);
+    if (typeof ask === "function" && matchMedia("(pointer: coarse)").matches) {
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.removeAttribute("aria-hidden");
+      el.setAttribute("aria-label", "Point the needle to true north with your phone's compass");
+      const start = () => {
+        ask().then((answer) => {
+          if (answer !== "granted") return;
+          window.addEventListener("deviceorientation", (e) => {
+            const h = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
+            if (typeof h === "number" && h >= 0) heading(h);
+          });
+          // asked once; now it's only a needle again
+          el.removeAttribute("role");
+          el.removeAttribute("tabindex");
+          el.removeAttribute("aria-label");
+          el.setAttribute("aria-hidden", "true");
+        }, () => {});
+      };
+      el.addEventListener("click", start, { once: true });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          el.click();
+        }
+      });
+    }
+
+    return (at: [number, number] | null) => {
+      el.hidden = !at;
+      if (!at) return;
+      el.style.left = `${at[0]}px`;
+      el.style.top = `${at[1]}px`;
+      el.classList.add("on");
+    };
+  }
+
   /** The map's grid, redrawn whenever the hero or its words change size. */
-  function setupGrid(root: HTMLElement) {
+  function setupGrid(root: HTMLElement, placeNeedle: (at: [number, number] | null) => void) {
     const svg = root.querySelector<SVGSVGElement>("[data-grid]");
     const lat = parseFloat(root.dataset.lat ?? ""), lon = parseFloat(root.dataset.lon ?? "");
     if (!svg || Number.isNaN(lat) || Number.isNaN(lon)) return;
@@ -734,12 +926,10 @@ void main(){
       const right = (root.querySelector("[data-keep-clear]")?.getBoundingClientRect().right ?? r.right - 28) - r.left;
       const rows = [...new Set(keep.filter((b) => b.y0 > h / 2).map((b) => Math.round((b.y0 + b.y1) / 2)))].sort((a, b) => b - a);
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-      svg.innerHTML = gridSvg(graticule(w, h, town, lat, lon, keep, { right, rows }), {
-        ink: "currentColor",
-        halo: "#0f100d",
-        mono: "monospace",
-      });
+      const grid = graticule(w, h, town, lat, lon, keep, { right, rows });
+      svg.innerHTML = gridSvg(grid, { ink: "currentColor", halo: "#0f100d", mono: "monospace" });
       svg.classList.add("on");
+      placeNeedle(grid.needle);
     };
     new ResizeObserver(draw).observe(root);
     document.fonts?.ready.then(draw);
@@ -749,7 +939,13 @@ void main(){
     const tz = root.dataset.tz || "Asia/Kolkata";
     const now = clockSource(tz);
     startClock(root, tz, now);
-    setupGrid(root);
+    // The grid and needle are extras: if either fails on some browser, the
+    // map still has to start.
+    try {
+      setupGrid(root, setupCompass(root));
+    } catch (e) {
+      console.warn("[contour] grid", e);
+    }
     const report = debugPanel(root);
     let pinsMoved = () => {};
     const pins = setupPins(root, () => {
