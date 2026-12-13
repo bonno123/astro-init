@@ -59,8 +59,7 @@ interface Props {
 }
 const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.props;
 
-// The compass needle's outline through one ripple, for SMIL to step through.
-const ripple = Array.from({ length: 9 }, (_, i) => needlePaths(((i % 8) / 8) * Math.PI * 2, 0.32));
+// The compass needle's outline at rest; the script ripples it.
 const still = needlePaths();
 ---
 
@@ -72,13 +71,11 @@ const still = needlePaths();
       <span class="compass" data-compass hidden aria-hidden="true">
         <svg viewBox="-12 -12 24 24">
           <g class="north">
-            <g class="sway">
-              <path class="s" d={still.south}>
-                <animate attributeName="d" dur="5.3s" repeatCount="indefinite" values={ripple.map((r) => r.south).join(";")} />
-              </path>
-              <path class="n" d={still.north} fill={NEEDLE_RED}>
-                <animate attributeName="d" dur="5.3s" repeatCount="indefinite" values={ripple.map((r) => r.north).join(";")} />
-              </path>
+            <g class="kick">
+              <g class="sway">
+                <path class="s" d={still.south} />
+                <path class="n" d={still.north} fill={NEEDLE_RED} />
+              </g>
             </g>
           </g>
         </svg>
@@ -160,10 +157,11 @@ const still = needlePaths();
   }
 
   /*
-   * The compass needle, left of the scale. Its outline ripples (SMIL, in the
-   * markup) and it sways a degree or two, as if on water; --north turns it to
-   * true north on a phone with a compass. A tap target only where a tap is
-   * needed to ask for the compass (iPhone).
+   * The compass needle, left of the scale. Its outline ripples and it sways a
+   * degree or two, as if on water; --north turns it to true north on a phone
+   * with a compass, and .kick carries the wobble when something disturbs it
+   * (the script). A tap target only where a tap is needed to ask for the
+   * compass (iPhone).
    */
   .compass {
     position: absolute;
@@ -504,7 +502,7 @@ const still = needlePaths();
 <script>
   import { api } from "~/utils/api";
   import { TERRAIN_GLSL } from "./terrain";
-  import { graticule, gridSvg, type Box } from "./graticule";
+  import { graticule, gridSvg, needlePaths, type Box } from "./graticule";
   import { lightFor, setupVisitor, sunAt } from "./visitor";
 
   // One shader, two dialects: WebGL2 where it exists, WebGL1 everywhere
@@ -539,6 +537,8 @@ uniform float uDay; uniform float uGold; uniform float uSide;
 // rings for things that happen (cloudflare/hub.js): seconds since, and kind
 // (0 an ad click, 1 a new mark in the book, 2 a commit pushed)
 uniform vec2 uEv[6]; uniform float uEvN;
+// a tap's wave: where it landed, how far it has spread, how strong it still is
+uniform vec4 uTap;
 // the visitor's light (visitor.ts): where it stands, how far it reaches, how
 // far it has come up, the colour of their sky and how much light it has
 uniform vec2 uYou; uniform float uYouR; uniform float uYouA; uniform vec3 uYouCol; uniform float uYouLit;
@@ -581,6 +581,10 @@ void main(){
     evAcc = max(evAcc, line * big);
     evInk = max(evInk, line * (1. - big) * mix(.5, .8, step(.5, uEv[i].y)));
   }
+  // a tap's wave: one ring spreading from where it landed, bending the lines
+  float td = length(p - uTap.xy);
+  h += .02 * uTap.w * exp(-(td - uTap.z) * (td - uTap.z) * 2500.);
+  evInk = max(evInk, (1. - smoothstep(0., .0035, abs(td - uTap.z))) * uTap.w * .6);
   // the visitor's light: a soft reach, breathing very slowly. The land rises
   // a little toward it, so the lines gather on their side.
   float yr = length(p - uYou) / uYouR;
@@ -644,13 +648,17 @@ void main(){
 
   const UNIFORMS = [
     "uRes", "uTime", "uAccent", "uDpr", "uMouse", "uPull", "uMark", "uScroll", "uCalm", "uPinN", "uPinA",
-    "uDay", "uGold", "uSide", "uEvN", "uYou", "uYouR", "uYouA", "uYouCol", "uYouLit",
+    "uDay", "uGold", "uSide", "uEvN", "uTap", "uYou", "uYouR", "uYouA", "uYouCol", "uYouLit",
   ] as const;
   const MAX_PINS = 12;
   const MAX_RINGS = 6;
   // how long a ring stays on the map, in seconds
   const RING_LIFE = 9;
   const RING_KINDS: Record<string, number> = { ad: 0, mark: 1, commit: 2 };
+  // A tap on the map sends a wave out from where it landed, this fast (px a
+  // second), and the wave fades over about TAP_LIFE seconds.
+  const WAVE_PX = 420;
+  const TAP_LIFE = 6;
 
   type Mark = {
     id: number;
@@ -830,24 +838,108 @@ void main(){
    */
   function setupCompass(root: HTMLElement) {
     const el = root.querySelector<HTMLElement>("[data-compass]");
-    const svg = el?.querySelector("svg");
-    if (!el || !svg) return () => {};
+    const kick = el?.querySelector<SVGGElement>(".kick");
+    const south = el?.querySelector<SVGPathElement>(".s"), north = el?.querySelector<SVGPathElement>(".n");
+    if (!el || !kick || !south || !north) return { place: () => {}, wave: () => {} };
 
-    // the ripple only runs while the hero is on screen and motion is welcome
+    // The needle hangs on a spring: `off` is how far it's pushed off its
+    // heading (deg), `vel` how fast it's swinging. Knocked, it swings past,
+    // back a little less, and settles in two or three seconds. `pull` is
+    // where a magnet (the mouse) would hold it; `stir` how hard the outline
+    // ripples on top of its usual faint shimmer.
+    let off = 0, vel = 0, pull = 0, stir = 0, phase = 0;
+    const W0 = (2 * Math.PI) / 0.9; // about one swing a second
+    const DAMP = 0.16;
+    // knocks on their way: when they arrive (ms), how hard (deg), which way
+    const knocks: { at: number; deg: number }[] = [];
+
+    // all of it only while the hero is on screen and motion is welcome
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    let onScreen = true;
-    const ripple = () => {
-      const run = onScreen && !reduced.matches && !document.documentElement.hasAttribute("data-quiet");
-      if (run) svg.unpauseAnimations();
-      else svg.pauseAnimations();
+    let onScreen = true, raf = 0, last = 0, lastPaint = 0;
+    const moving = () => onScreen && !reduced.matches && !document.documentElement.hasAttribute("data-quiet");
+    const paint = (amp: number) => {
+      const p = needlePaths(phase, amp);
+      south.setAttribute("d", p.south);
+      north.setAttribute("d", p.north);
+    };
+    const tick = (now: number) => {
+      raf = 0;
+      if (!moving()) return;
+      raf = requestAnimationFrame(tick);
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      while (knocks.length && knocks[0].at <= now) {
+        const k = knocks.shift()!;
+        vel += k.deg * W0;
+        stir = Math.min(1.4, stir + Math.abs(k.deg) / 30);
+      }
+      vel += (-W0 * W0 * (off - pull) - 2 * DAMP * W0 * vel) * dt;
+      off = Math.max(-60, Math.min(60, off + vel * dt));
+      stir *= Math.exp(-1.1 * dt);
+      phase += dt * ((2 * Math.PI) / 5.3) * (1 + 2.5 * stir);
+      const busy = Math.abs(off) > 0.05 || Math.abs(vel) > 0.5 || stir > 0.01;
+      // the shimmer alone is slow: a frame every 50ms will do
+      if (busy || now - lastPaint > 50) {
+        kick.setAttribute("transform", `rotate(${off.toFixed(2)})`);
+        paint(0.32 + stir);
+        lastPaint = now;
+      }
+    };
+    const run = () => {
+      if (moving()) {
+        if (!raf) {
+          last = 0;
+          raf = requestAnimationFrame(tick);
+        }
+        return;
+      }
+      // still: at rest, pointing true
+      cancelAnimationFrame(raf);
+      raf = 0;
+      off = vel = pull = stir = 0;
+      knocks.length = 0;
+      kick.removeAttribute("transform");
+      paint(0);
     };
     new IntersectionObserver(([e]) => {
       onScreen = e.isIntersecting;
-      ripple();
+      run();
     }).observe(root);
-    new MutationObserver(ripple).observe(document.documentElement, { attributes: true, attributeFilter: ["data-quiet"] });
-    reduced.addEventListener("change", ripple);
-    ripple();
+    new MutationObserver(run).observe(document.documentElement, { attributes: true, attributeFilter: ["data-quiet"] });
+    reduced.addEventListener("change", run);
+    run();
+
+    // The needle's centre on screen, and the angle of a point from it,
+    // clockwise from straight up, measured from where the needle now points.
+    let at: [number, number] | null = null;
+    const from = (x: number, y: number) => {
+      const r = root.getBoundingClientRect();
+      const dx = x - (r.left + at![0]), dy = y - (r.top + at![1]);
+      const a = (Math.atan2(dx, -dy) * 180) / Math.PI - (turn + off);
+      return { dist: Math.hypot(dx, dy), sin: Math.sin((a * Math.PI) / 180) };
+    };
+
+    // The mouse is a magnet: near the needle (within ~160px) it draws the
+    // north end toward itself, up to 25 degrees; let go, it swings back.
+    // Moving anywhere nearer than ~500px makes the outline tremble a little.
+    let lastMove = 0, lastX = 0, lastY = 0;
+    root.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch" || !at || !moving()) return;
+      const m = from(e.clientX, e.clientY);
+      const s = Math.max(0, 1 - m.dist / 160);
+      pull = 25 * s * Math.sqrt(s) * m.sin;
+      const ms = e.timeStamp - lastMove;
+      if (lastMove && ms > 0 && m.dist < 500) {
+        const speed = Math.hypot(e.clientX - lastX, e.clientY - lastY) / ms;
+        stir = Math.min(1.4, stir + Math.min(0.06, speed * 0.015) * (1 - m.dist / 500));
+      }
+      lastMove = e.timeStamp;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    root.addEventListener("pointerleave", (e) => {
+      if (e.pointerType !== "touch") pull = 0;
+    });
 
     // The heading of the top of the screen, clockwise from true north, eased
     // so the needle settles the way a real one does. `turn` is kept unwrapped
@@ -898,12 +990,27 @@ void main(){
       });
     }
 
-    return (at: [number, number] | null) => {
-      el.hidden = !at;
-      if (!at) return;
-      el.style.left = `${at[0]}px`;
-      el.style.top = `${at[1]}px`;
-      el.classList.add("on");
+    return {
+      place(p: [number, number] | null) {
+        at = p;
+        el.hidden = !p;
+        if (!p) return;
+        el.style.left = `${p[0]}px`;
+        el.style.top = `${p[1]}px`;
+        el.classList.add("on");
+      },
+      /**
+       * A tap at (x, y) on screen sends a wave across the map at WAVE_PX a
+       * second. When it reaches the needle it knocks it away from the tap:
+       * hard if the tap was close, barely at all from far off.
+       */
+      wave(x: number, y: number) {
+        if (!at || !moving()) return;
+        const m = from(x, y);
+        const deg = (6 + 26 * Math.exp(-m.dist / 260)) * (Math.abs(m.sin) > 0.05 ? -Math.sign(m.sin) : Math.random() < 0.5 ? -1 : 1);
+        knocks.push({ at: performance.now() + (m.dist / WAVE_PX) * 1000, deg });
+        knocks.sort((a, b) => a.at - b.at);
+      },
     };
   }
 
@@ -941,8 +1048,10 @@ void main(){
     startClock(root, tz, now);
     // The grid and needle are extras: if either fails on some browser, the
     // map still has to start.
+    let needle: ReturnType<typeof setupCompass> | null = null;
     try {
-      setupGrid(root, setupCompass(root));
+      needle = setupCompass(root);
+      setupGrid(root, needle.place);
     } catch (e) {
       console.warn("[contour] grid", e);
     }
@@ -954,6 +1063,21 @@ void main(){
     });
     // set by the WebGL part below, if there is one
     let dirty = true;
+
+    // A tap (or click) on open ground sends a wave out across the map: a
+    // ring in the shader, and a knock to the needle when it gets there. Not
+    // in quiet mode or for reduced motion, and not from links or buttons.
+    const tap = { x: 0, y: 0, born: -1e9 };
+    root.addEventListener("click", (e) => {
+      if ((e.target as Element).closest?.("a, button, input, textarea, select, label, [role='button'], .pin")) return;
+      if (document.documentElement.hasAttribute("data-quiet") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const r = root.getBoundingClientRect();
+      tap.x = (e.clientX - r.left) / r.height;
+      tap.y = (r.bottom - e.clientY) / r.height;
+      tap.born = performance.now();
+      needle?.wave(e.clientX, e.clientY);
+      dirty = true;
+    });
 
     const canvas = root.querySelector("canvas")!;
     const opts: WebGLContextAttributes = { antialias: false, alpha: false, powerPreference: "low-power" };
@@ -1176,6 +1300,10 @@ void main(){
       g.uniform1f(U.uSide, sun.side);
       g.uniform1f(U.uEvN, ringUniforms());
       g.uniform2fv(uEv, ringU);
+      // the tap's ring, in the shader's units (by the hero's height)
+      const age = (performance.now() - tap.born) / 1000;
+      const tapFade = age < TAP_LIFE ? Math.exp(-age * 0.55) * Math.min(1, age / 0.15) * (1 - age / TAP_LIFE) : 0;
+      g.uniform4f(U.uTap, tap.x, tap.y, (age * WAVE_PX) / h, calmNow ? 0 : tapFade);
       const y = you?.u;
       g.uniform2f(U.uYou, y?.x ?? 0, y?.y ?? 0);
       g.uniform1f(U.uYouR, y?.r ?? 1);
