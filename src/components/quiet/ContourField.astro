@@ -1007,7 +1007,7 @@ void main(){
           if (!(e.target as Element).closest?.(".pin")) buttons.forEach((b) => b.classList.remove("open"));
         });
         const n = root.querySelector<HTMLElement>("[data-pin-count]");
-        if (n) n.textContent = ` and ${marks.length} visitor${marks.length === 1 ? "" : "s"}`;
+        if (n) n.textContent = marks.length === 1 ? " The pin: the last visitor." : ` The pins: the last ${marks.length} visitors.`;
         place();
         new ResizeObserver(place).observe(root);
         requestAnimationFrame(() => box.classList.add("on"));

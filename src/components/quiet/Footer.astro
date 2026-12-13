@@ -13,6 +13,7 @@ const builtLabel = new Intl.DateTimeFormat("en-GB", { month: "short", year: "num
   </span>
   <span class="meta reach">
     <a href={site.links.github} rel="noopener" target="_blank">github</a>
+    {site.links.kaggle && <a href={site.links.kaggle} rel="noopener" target="_blank">kaggle</a>}
   </span>
   <div class="buttons">
     <!-- Opens the say-hi dialog; a plain email link until it has loaded. -->

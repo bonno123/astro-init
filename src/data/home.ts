@@ -19,8 +19,11 @@ export const site = {
   openToWork: true,
   domain: "avikb.dev",
   kicker: "websites & apps",
-  /** Shown under the name: the Bangla word, then the rest of the line. */
-  tagline: { bn: "ধীরে", rest: " — slowly, from Bardhaman." },
+  /**
+   * Shown under the name (and on the share card): the Bangla word, then the
+   * rest of the line, which says what the word means and why it's there.
+   */
+  tagline: { bn: "ধীরে", rest: " — Bangla for unhurried." },
   place: "Bardhaman",
   /** Where the town is. The hero map's light follows the sun there. */
   lat: 23.23,
@@ -31,7 +34,7 @@ export const site = {
   replyWithinDays: 2,
   links: {
     github: "https://github.com/bonno123",
-    /** M.Tech project. Delete this line to take it off the page. */
+    /** M.Tech project, linked in the footer beside github. Set to null to take it off. */
     kaggle: "https://www.kaggle.com/code/avikbanik/text-to-image-xlnet-pytorch" as string | null,
   },
 };
@@ -67,5 +70,5 @@ export const visibleMoney = {
   chipLayout: "stairs" as "stairs" | "grid" | "scale",
   app: { label: "try the app", href: "https://app.visiblemoney.org" },
   /** The small print: the only place the page says I work there. */
-  mine: "I’ve built it since 2021",
+  mine: "I’ve worked on it since 2021",
 };

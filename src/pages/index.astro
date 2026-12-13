@@ -18,9 +18,18 @@ const [latest, ...older] = posts;
   title={`${site.name} · ${site.role.toLowerCase()}`}
   metaDescription={`${site.name} makes websites and apps. Lately ${vm.name}: ${vm.quote.toLowerCase()}`}
 >
-  <ContourField class="hero" place={site.place} timeZone={site.timeZone} lat={site.lat} lon={site.lon} pins>
+  <ContourField
+    class="hero"
+    place={site.place}
+    timeZone={site.timeZone}
+    lat={site.lat}
+    lon={site.lon}
+    pins
+  >
     <header class="top" data-keep-clear>
-      <a href="/" class="mono home" aria-current="page">{site.domain}</a>
+      <a href="/" class="mono home" aria-current="page">
+        {site.domain}
+      </a>
       <nav aria-label="Sections" class="nav">
         <a href="#visiblemoney">visiblemoney</a>
         {latest && <a href="#writing">writing</a>}
@@ -28,21 +37,43 @@ const [latest, ...older] = posts;
       </nav>
       <div class="switches">
         <!-- Plays a broadcast on demand (src/broadcast/replay.ts). Hidden until its script says there's one. -->
-        <button type="button" class="power" data-replay hidden aria-label="Play">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.9 4.1a5.3 5.3 0 1 0 6.2 0" /><path d="M8 2v5.2" /></svg>
+        <button
+          type="button"
+          class="power"
+          data-replay
+          hidden
+          aria-label="Play"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4.9 4.1a5.3 5.3 0 1 0 6.2 0" />
+            <path d="M8 2v5.2" />
+          </svg>
           <span class="led" aria-hidden="true"></span>
         </button>
       </div>
     </header>
     <div class="intro" data-keep-clear>
       <p class="kicker">{site.kicker}</p>
-      <h1><span class="name">{site.name}</span></h1>
-      <p class="tagline"><span class="bn" lang="bn">{site.tagline.bn}</span>{site.tagline.rest}</p>
+      <h1>
+        <span class="name">{site.name}</span>
+      </h1>
+      <p class="tagline">
+        <span class="bn" lang="bn">
+          {site.tagline.bn}
+        </span>
+        {site.tagline.rest}
+      </p>
       <div class="intro-foot">
         {site.openToWork && (
-          <a class="avail" href={`mailto:${site.email}`} data-say-hi><span class="dot" aria-hidden="true"></span>open to work</a>
+          <a class="avail" href={`mailto:${site.email}`} data-say-hi>
+            <span class="dot" aria-hidden="true"></span>open to work
+          </a>
         )}
-        <p class="meta fig">fig. 0 — {site.place}<span data-pin-count></span>, in contour lines</p>
+        <!-- The map's legend: what the town, the second light and the pins are. -->
+        <p class="meta fig">
+          fig. 0 — {site.place}, where I am right now.
+          <span data-pin-count></span>
+        </p>
       </div>
     </div>
   </ContourField>
@@ -52,7 +83,11 @@ const [latest, ...older] = posts;
       VisibleMoney as a banner ad, not a job: the product, one button, and a
       line of small print saying I build it.
     -->
-    <aside id="visiblemoney" class="ad-wrap" aria-label={`${vm.name}, an advertisement`}>
+    <aside
+      id="visiblemoney"
+      class="ad-wrap"
+      aria-label={`${vm.name}, an advertisement`}
+    >
       <div class="ad" data-ad data-layout={vm.chipLayout}>
         <p class="ad-top meta">
           <span class="ad-tag">ad</span>
@@ -61,19 +96,43 @@ const [latest, ...older] = posts;
         </p>
         <div class="ad-copy">
           <div class="ad-brand">
-            <span class="ad-mark"><VmMark /></span>
+            <span class="ad-mark">
+              <VmMark />
+            </span>
             <p class="ad-name">{vm.name}</p>
           </div>
-          <a class="ad-quote" href={vm.site} rel="noopener" target="_blank" data-ad-click>“{vm.quote}”</a>
+          <a
+            class="ad-quote"
+            href={vm.site}
+            rel="noopener"
+            target="_blank"
+            data-ad-click
+          >
+            “{vm.quote}”
+          </a>
           <p class="ad-pitch">{vm.pitch}</p>
         </div>
-        <ol class="levels" data-levels aria-label="Who can look at what you declare, least to most open">
+        <ol
+          class="levels"
+          data-levels
+          aria-label="Who can look at what you declare, least to most open"
+        >
           {vm.levels.map((l, i) => (
-            <li class={`chip tone-${l.tone}`} style={`--i: ${i}`}>{l.chip}</li>
+            <li class={`chip tone-${l.tone}`} style={`--i: ${i}`}>
+              {l.chip}
+            </li>
           ))}
         </ol>
         <div class="ad-foot">
-          <a class="ad-cta" href={vm.app.href} rel="noopener" target="_blank" data-ad-click>{vm.app.label} <span aria-hidden="true">↗</span></a>
+          <a
+            class="ad-cta"
+            href={vm.app.href}
+            rel="noopener"
+            target="_blank"
+            data-ad-click
+          >
+            {vm.app.label} <span aria-hidden="true">↗</span>
+          </a>
           <span class="meta">{vm.mine}</span>
         </div>
       </div>
@@ -84,14 +143,19 @@ const [latest, ...older] = posts;
         <div class="writing">
           <a class="latest" href={`/writing/${latest.id}/`}>
             <span class="latest-title">{latest.data.title}</span>
-            <span class="meta">{latest.data.draft ? "draft" : monthYear(latest.data.date)} · {minutes(latest)} min →</span>
+            <span class="meta">
+              {latest.data.draft ? "draft" : monthYear(latest.data.date)} ·{" "}
+              {minutes(latest)} min →
+            </span>
           </a>
           {older.length > 0 && (
             <div class="essay-list">
               {older.map((e) => (
                 <a class="essay" href={`/writing/${e.id}/`}>
                   <span class="essay-title">{e.data.title}</span>
-                  <span class="meta">{e.data.draft ? "draft" : monthYear(e.data.date)} →</span>
+                  <span class="meta">
+                    {e.data.draft ? "draft" : monthYear(e.data.date)} →
+                  </span>
                 </a>
               ))}
             </div>
@@ -124,7 +188,8 @@ const [latest, ...older] = posts;
   if (ad) {
     // Try a chip layout without changing home.ts: ?chips=stairs|grid|scale
     const want = new URLSearchParams(location.search).get("chips");
-    if (want && ["stairs", "grid", "scale"].includes(want)) ad.dataset.layout = want;
+    if (want && ["stairs", "grid", "scale"].includes(want))
+      ad.dataset.layout = want;
 
     // The chips light up one by one as the banner comes up the screen, and go
     // out again if it goes back down. Lit from the start when the visitor
@@ -132,17 +197,23 @@ const [latest, ...older] = posts;
     const levels = ad.querySelector<HTMLElement>("[data-levels]")!;
     const chips = [...levels.children] as HTMLElement[];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const still = () => reduced.matches || document.documentElement.hasAttribute("data-quiet");
+    const still = () =>
+      reduced.matches || document.documentElement.hasAttribute("data-quiet");
     let raf = 0;
     const light = () => {
       raf = 0;
       const vh = window.innerHeight;
       const top = levels.getBoundingClientRect().top;
       // from the list's top at 92% of the screen's height (none lit) to 50% (all lit)
-      const p = still() ? 1 : Math.min(1, Math.max(0, (vh * 0.92 - top) / (vh * 0.42)));
+      const p = still()
+        ? 1
+        : Math.min(1, Math.max(0, (vh * 0.92 - top) / (vh * 0.42)));
       const lit = Math.ceil(p * chips.length - 1e-6);
       chips.forEach((c, i) => c.classList.toggle("lit", i < lit));
-      levels.style.setProperty("--p", String(Math.max(0, lit - 1) / (chips.length - 1)));
+      levels.style.setProperty(
+        "--p",
+        String(Math.max(0, lit - 1) / (chips.length - 1)),
+      );
     };
     const queue = () => (raf ||= requestAnimationFrame(light));
     levels.classList.add("dim");
@@ -157,15 +228,20 @@ const [latest, ...older] = posts;
     // each visitor once a day. Plain-text bodies, so no preflight.
     const stats = ad.querySelector<HTMLElement>("[data-ad-stats]")!;
     const num = new Intl.NumberFormat("en");
-    const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${num.format(n)} times`);
+    const times = (n: number) =>
+      n === 1 ? "once" : n === 2 ? "twice" : `${num.format(n)} times`;
     const show = (views: number, clicks: number) => {
       stats.textContent = `seen ${times(views)} · ${clicks ? `clicked ${times(clicks)}` : "no clicks yet"}`;
       stats.hidden = false;
     };
     type Counts = { views: number; clicks: number; counted?: boolean };
     const send = (kind: "view" | "click") =>
-      fetch(`${API_BASE}/api/ad`, { method: "POST", body: JSON.stringify({ kind }), keepalive: kind === "click" }).then(
-        (r) => (r.ok ? (r.json() as Promise<Counts>) : Promise.reject(r.status)),
+      fetch(`${API_BASE}/api/ad`, {
+        method: "POST",
+        body: JSON.stringify({ kind }),
+        keepalive: kind === "click",
+      }).then((r) =>
+        r.ok ? (r.json() as Promise<Counts>) : Promise.reject(r.status),
       );
 
     let timer = 0;
@@ -210,8 +286,13 @@ const [latest, ...older] = posts;
     let pastHero = false;
     let atFoot = false;
     const sync = () => dock.classList.toggle("shown", pastHero && !atFoot);
-    new IntersectionObserver(([e]) => ((pastHero = !e.isIntersecting), sync())).observe(hero);
-    if (foot) new IntersectionObserver(([e]) => ((atFoot = e.isIntersecting), sync())).observe(foot);
+    new IntersectionObserver(
+      ([e]) => ((pastHero = !e.isIntersecting), sync()),
+    ).observe(hero);
+    if (foot)
+      new IntersectionObserver(
+        ([e]) => ((atFoot = e.isIntersecting), sync()),
+      ).observe(foot);
   }
 </script>
 
@@ -395,7 +476,11 @@ const [latest, ...older] = posts;
      with box-decoration-break gives each wrapped line its own fade. */
   @supports ((background-clip: text) or (-webkit-background-clip: text)) {
     .name {
-      background: linear-gradient(to bottom, var(--ink) 45%, rgb(236 233 224 / 0.28) 100%);
+      background: linear-gradient(
+        to bottom,
+        var(--ink) 45%,
+        rgb(236 233 224 / 0.28) 100%
+      );
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -504,8 +589,16 @@ const [latest, ...older] = posts;
     border: 1px solid rgb(14 158 153 / 0.28);
     border-radius: 14px;
     background:
-      radial-gradient(120% 140% at 100% 0%, rgb(14 158 153 / 0.12), transparent 55%),
-      radial-gradient(90% 120% at 0% 100%, rgb(9 99 210 / 0.1), transparent 60%),
+      radial-gradient(
+        120% 140% at 100% 0%,
+        rgb(14 158 153 / 0.12),
+        transparent 55%
+      ),
+      radial-gradient(
+        90% 120% at 0% 100%,
+        rgb(9 99 210 / 0.1),
+        transparent 60%
+      ),
       rgb(236 233 224 / 0.02);
   }
 
@@ -676,10 +769,22 @@ const [latest, ...older] = posts;
     --p: 1;
   }
 
-  .tone-negative { --hue: 0 72% 62%; --tone-ink: hsl(0 80% 76%); }
-  .tone-warning { --hue: 44 88% 58%; --tone-ink: hsl(44 90% 68%); }
-  .tone-info { --hue: 213 88% 58%; --tone-ink: hsl(213 90% 78%); }
-  .tone-positive { --hue: 135 55% 46%; --tone-ink: hsl(135 50% 70%); }
+  .tone-negative {
+    --hue: 0 72% 62%;
+    --tone-ink: hsl(0 80% 76%);
+  }
+  .tone-warning {
+    --hue: 44 88% 58%;
+    --tone-ink: hsl(44 90% 68%);
+  }
+  .tone-info {
+    --hue: 213 88% 58%;
+    --tone-ink: hsl(213 90% 78%);
+  }
+  .tone-positive {
+    --hue: 135 55% 46%;
+    --tone-ink: hsl(135 50% 70%);
+  }
 
   .chip {
     position: relative;
@@ -691,7 +796,10 @@ const [latest, ...older] = posts;
     border: 1px solid transparent;
     /* opaque underneath, so the scale's line doesn't show through */
     background-color: var(--bg-raised);
-    background-image: linear-gradient(hsl(var(--hue) / 0.14), hsl(var(--hue) / 0.14));
+    background-image: linear-gradient(
+      hsl(var(--hue) / 0.14),
+      hsl(var(--hue) / 0.14)
+    );
     color: var(--tone-ink);
     font-size: 12px;
     font-weight: 500;
@@ -800,7 +908,9 @@ const [latest, ...older] = posts;
     border: 1px solid var(--line-strong);
     border-radius: 50%;
     background: var(--bg-raised);
-    transition: background 0.35s, border-color 0.35s;
+    transition:
+      background 0.35s,
+      border-color 0.35s;
   }
 
   [data-layout="scale"] .levels:not(.dim) .chip::before,
@@ -932,7 +1042,10 @@ const [latest, ...older] = posts;
     opacity: 0;
     visibility: hidden;
     transform: translate(-50%, 14px);
-    transition: opacity 0.25s, transform 0.25s, visibility 0s 0.25s;
+    transition:
+      opacity 0.25s,
+      transform 0.25s,
+      visibility 0s 0.25s;
   }
 
   .dock[hidden] {
@@ -943,7 +1056,9 @@ const [latest, ...older] = posts;
     opacity: 1;
     visibility: visible;
     transform: translate(-50%, 0);
-    transition: opacity 0.25s, transform 0.25s;
+    transition:
+      opacity 0.25s,
+      transform 0.25s;
   }
 
   .dock a {
