@@ -4,7 +4,8 @@
  * (components/quiet/terrain.ts), traced into SVG paths, and the words are
  * the hero's, set in the site's fonts. The ground between the lines (bands,
  * lit slopes, water) is worked out per pixel the same way and laid under them
- * as an image. So the preview shows the land a
+ * as an image, and the hero's grid crosses and scale bar
+ * come from the same numbers. So the preview shows the land a
  * visitor sees when the page opens, and follows the hero's words.
  *
  * resvg draws it, with only the font files in ./fonts (SIL Open Font License,
@@ -16,6 +17,7 @@ import { join, resolve } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import sharp from "sharp";
 import { contours, ground } from "~/components/quiet/terrain";
+import { graticule, gridSvg } from "~/components/quiet/graticule";
 import { site } from "~/data/home";
 
 const W = 1200, H = 630;
@@ -49,6 +51,19 @@ async function groundImage() {
   }
   const png = await sharp(px, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
   return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+/** The grid and scale, kept off the words and the town's tag as in the hero. */
+function margins() {
+  const tx = TOWN[0] * W, ty = TOWN[1] * H;
+  const keep = [
+    { x0: LEFT, y0: 62, x1: LEFT + 130, y1: 86 }, // the domain
+    { x0: LEFT - 8, y0: KICKER_Y - 20, x1: 640, y1: TAGLINE_Y + 12 }, // the words
+    { x0: tx - 10, y0: ty - 14, x1: tx + 180, y1: ty + 14 }, // the town and its tag
+  ];
+  // the scale on the tagline's line, out at the right margin
+  const g = graticule(W, H, [tx, ty], site.lat, site.lon, keep, { right: W - LEFT, rows: [TAGLINE_Y - 8] });
+  return gridSvg(g, { ink: MUTED, halo: BG, mono: "Geist Mono" });
 }
 
 function card(groundHref: string) {
@@ -92,6 +107,7 @@ function card(groundHref: string) {
     <path d="${major}" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="1.3"/>
   </g>
   <rect width="${W}" height="${H}" fill="url(#fade)"/>
+  <g fill="none" stroke="${MUTED}" stroke-opacity="0.55" opacity="0.8">${margins()}</g>
   <circle cx="${tx}" cy="${ty}" r="34" fill="url(#glow)"/>
   <circle cx="${tx}" cy="${ty}" r="4.6" fill="${ACCENT}"/>
   <line x1="${tx + 12}" y1="${ty}" x2="${tx + 52}" y2="${ty}" stroke="${ACCENT}" stroke-opacity="0.45"/>

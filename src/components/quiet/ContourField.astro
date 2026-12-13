@@ -31,6 +31,10 @@
  *  - resolution drops on slow GPUs; a lost GL context is rebuilt
  *  - the CSS gradient underneath is the fallback when WebGL is missing
  *
+ * Grid: with `lat` and `lon`, small crosses where whole minutes of latitude
+ * and longitude meet (wide screens only) and a scale bar set on the caption's
+ * line (graticule.ts), all kept off the words.
+ *
  * Visitors: with `pins`, the latest marks from the visitors' book stand on
  * the map as small hills of their own, each with a pin that shows the mark on
  * hover or tap. Without WebGL the pins still show, as plain dots.
@@ -56,6 +60,7 @@ const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.prop
 
 <div class:list={["field", className]} data-contour data-tz={timeZone} data-lat={lat} data-lon={lon}>
   <canvas aria-hidden="true"></canvas>
+  {lat !== undefined && lon !== undefined && <svg class="grid" data-grid aria-hidden="true"></svg>}
   <div class="mark" aria-hidden="true">
     <span class="tag">
       <span class="name">{place}</span>
@@ -108,6 +113,37 @@ const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.prop
 
   canvas.on {
     opacity: 1;
+  }
+
+  /* The map's grid (graticule.ts): fine strokes and one small mono figure. */
+  .grid {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: var(--muted);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-opacity: 0.55;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+  }
+
+  .grid.on {
+    opacity: 0.8;
+  }
+
+  .grid :global(text) {
+    font-family: var(--font-mono);
+    stroke: var(--bg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .grid {
+      transition: none;
+    }
   }
 
   /* The place tag. Left of the hill on phones, right of it on wide screens. */
@@ -362,6 +398,7 @@ const { class: className, place, coords, timeZone, lat, lon, pins } = Astro.prop
 <script>
   import { api } from "~/utils/api";
   import { TERRAIN_GLSL } from "./terrain";
+  import { graticule, gridSvg, type Box } from "./graticule";
   import { lightFor, setupVisitor, sunAt } from "./visitor";
 
   // One shader, two dialects: WebGL2 where it exists, WebGL1 everywhere
@@ -652,10 +689,67 @@ void main(){
     };
   }
 
+  /**
+   * Where the words are, inside `root`: the extent of each bit of text, not
+   * the full-width blocks around it, so the grid can use the open ground
+   * beside a heading.
+   */
+  function wordBoxes(root: HTMLElement, els: Element[]): Box[] {
+    const r = root.getBoundingClientRect();
+    const range = document.createRange();
+    const out: Box[] = [];
+    const add = (b: DOMRect) => {
+      if (b.width && b.height) out.push({ x0: b.left - r.left, y0: b.top - r.top, x1: b.right - r.left, y1: b.bottom - r.top });
+    };
+    for (const el of els) {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.textContent?.trim()) continue;
+        range.selectNodeContents(n);
+        add(range.getBoundingClientRect());
+      }
+      // icons (the power button) and the town's tag as a whole
+      for (const icon of el.querySelectorAll("svg")) add(icon.getBoundingClientRect());
+      if (el.matches(".tag")) add(el.getBoundingClientRect());
+    }
+    return out;
+  }
+
+  /** The map's grid, redrawn whenever the hero or its words change size. */
+  function setupGrid(root: HTMLElement) {
+    const svg = root.querySelector<SVGSVGElement>("[data-grid]");
+    const lat = parseFloat(root.dataset.lat ?? ""), lon = parseFloat(root.dataset.lon ?? "");
+    if (!svg || Number.isNaN(lat) || Number.isNaN(lon)) return;
+    const draw = () => {
+      const r = root.getBoundingClientRect();
+      const w = r.width, h = r.height;
+      if (w < 1 || h < 1) return;
+      const cs = getComputedStyle(root);
+      const town: [number, number] = [
+        ((parseFloat(cs.getPropertyValue("--mx")) || 80) / 100) * w,
+        ((parseFloat(cs.getPropertyValue("--my")) || 34) / 100) * h,
+      ];
+      const keep = wordBoxes(root, [...root.querySelectorAll(".tag, [data-keep-clear]")]);
+      // the scale sits level with a row of the words below, out at the header's right edge
+      const right = (root.querySelector("[data-keep-clear]")?.getBoundingClientRect().right ?? r.right - 28) - r.left;
+      const rows = [...new Set(keep.filter((b) => b.y0 > h / 2).map((b) => Math.round((b.y0 + b.y1) / 2)))].sort((a, b) => b - a);
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      svg.innerHTML = gridSvg(graticule(w, h, town, lat, lon, keep, { right, rows }), {
+        ink: "currentColor",
+        halo: "#0f100d",
+        mono: "monospace",
+      });
+      svg.classList.add("on");
+    };
+    new ResizeObserver(draw).observe(root);
+    document.fonts?.ready.then(draw);
+  }
+
   function mount(root: HTMLElement) {
     const tz = root.dataset.tz || "Asia/Kolkata";
     const now = clockSource(tz);
     startClock(root, tz, now);
+    setupGrid(root);
     const report = debugPanel(root);
     let pinsMoved = () => {};
     const pins = setupPins(root, () => {
