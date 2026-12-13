@@ -554,6 +554,18 @@ float quiet(){ vec2 s = gl_FragCoord.xy / uRes; return smoothstep(.05, .95, s.x 
 void main(){
   vec2 p = gl_FragCoord.xy / uRes.y;
   float t = uTime;
+  // a tap's wave, as on water or under glass: a few soft crests travel out
+  // from where it landed and the map beneath bends as they pass. No line is
+  // drawn. The train widens and weakens as it spreads, and its crests run a
+  // little ahead within it, as on deep water.
+  vec2 tq = p - uTap.xy;
+  float td = length(tq);
+  float tk = td - uTap.z;
+  float tw = .04 + .07 * uTap.z;
+  float tenv = exp(-(tk + tw) * (tk + tw) / (tw * tw)) * uTap.w / sqrt(1. + td * 5.);
+  float tslope = cos(tk * 90. - uTap.z * 35.) * tenv;
+  vec2 tdir = tq / max(td, 1e-4);
+  p -= tdir * tslope * .008;
   // the terrain scrolls a little slower than the page
   float h = land(p + vec2(0., uScroll), t, uRes.x / uRes.y);
   // Bardhaman
@@ -581,10 +593,6 @@ void main(){
     evAcc = max(evAcc, line * big);
     evInk = max(evInk, line * (1. - big) * mix(.5, .8, step(.5, uEv[i].y)));
   }
-  // a tap's wave: one ring spreading from where it landed, bending the lines
-  float td = length(p - uTap.xy);
-  h += .02 * uTap.w * exp(-(td - uTap.z) * (td - uTap.z) * 2500.);
-  evInk = max(evInk, (1. - smoothstep(0., .0035, abs(td - uTap.z))) * uTap.w * .6);
   // the visitor's light: a soft reach, breathing very slowly. The land rises
   // a little toward it, so the lines gather on their side.
   float yr = length(p - uYou) / uYouR;
@@ -631,6 +639,9 @@ void main(){
   c = mix(c, ink, l * (.10 + .08 * near + .22 * lamp + .35 * youLight) * (1. - major) * (.4 + .6 * q) * dim * (1. + .6 * side) * (1. + .8 * shore) * under);
   c = mix(c, mix(acc, uYouCol, clamp(you * .6, 0., 1.)), l * (.55 + .3 * near + .3 * lamp) * major * (.3 + .7 * q) * dim * (1. + .4 * side) * under);
   c += WARM * side * .03;
+  // the tap's crests catch the light on the side facing it
+  float glint = -tslope * dot(tdir, lightDir);
+  c += INK * (glint * .03 + pow(max(glint, 0.), 2.) * .05) * dim;
   c = mix(c, INK, clamp(evInk * .55, 0., 1.));
   c = mix(c, acc, clamp(evAcc * .85, 0., 1.));
   // the dot and its glow, which widens into a lamp at night
@@ -657,8 +668,8 @@ void main(){
   const RING_KINDS: Record<string, number> = { ad: 0, mark: 1, commit: 2 };
   // A tap on the map sends a wave out from where it landed, this fast (px a
   // second), and the wave fades over about TAP_LIFE seconds.
-  const WAVE_PX = 420;
-  const TAP_LIFE = 6;
+  const WAVE_PX = 300;
+  const TAP_LIFE = 7;
 
   type Mark = {
     id: number;
@@ -1065,7 +1076,7 @@ void main(){
     let dirty = true;
 
     // A tap (or click) on open ground sends a wave out across the map: a
-    // ring in the shader, and a knock to the needle when it gets there. Not
+    // ripple in the shader, and a knock to the needle when it gets there. Not
     // in quiet mode or for reduced motion, and not from links or buttons.
     const tap = { x: 0, y: 0, born: -1e9 };
     root.addEventListener("click", (e) => {
@@ -1300,9 +1311,9 @@ void main(){
       g.uniform1f(U.uSide, sun.side);
       g.uniform1f(U.uEvN, ringUniforms());
       g.uniform2fv(uEv, ringU);
-      // the tap's ring, in the shader's units (by the hero's height)
+      // the tap's ripple, in the shader's units (by the hero's height)
       const age = (performance.now() - tap.born) / 1000;
-      const tapFade = age < TAP_LIFE ? Math.exp(-age * 0.55) * Math.min(1, age / 0.15) * (1 - age / TAP_LIFE) : 0;
+      const tapFade = age < TAP_LIFE ? Math.exp(-age * 0.4) * Math.min(1, age / 0.25) * (1 - age / TAP_LIFE) : 0;
       g.uniform4f(U.uTap, tap.x, tap.y, (age * WAVE_PX) / h, calmNow ? 0 : tapFade);
       const y = you?.u;
       g.uniform2f(U.uYou, y?.x ?? 0, y?.y ?? 0);
