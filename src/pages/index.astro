@@ -55,9 +55,9 @@ const [latest, ...older] = posts;
     <div class="intro" data-keep-clear>
       <p class="kicker">{site.kicker}</p>
       <h1>
-        <span class="name">{site.name}</span>
+        <span class="name" data-focus>{site.name}</span>
       </h1>
-      <p class="tagline">
+      <p class="tagline" data-focus>
         <span class="bn" lang="bn">
           {site.tagline.bn}
         </span>
@@ -471,15 +471,16 @@ const [latest, ...older] = posts;
     letter-spacing: -0.03em;
   }
 
-  /* The name stands in the field: solid at the cap line, thinning toward the
-     baseline so the contours read through the feet of the letters. The span
+  /* The name stands in the field: solid at the cap line, a little lighter
+     toward the baseline, so it sits in the map without the map reading
+     through it. The span
      with box-decoration-break gives each wrapped line its own fade. */
   @supports ((background-clip: text) or (-webkit-background-clip: text)) {
     .name {
       background: linear-gradient(
         to bottom,
-        var(--ink) 45%,
-        rgb(236 233 224 / 0.28) 100%
+        var(--ink) 55%,
+        rgb(236 233 224 / 0.62) 100%
       );
       -webkit-background-clip: text;
       background-clip: text;
