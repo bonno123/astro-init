@@ -14,6 +14,10 @@
  *  - resolution drops on slow GPUs; a lost GL context is rebuilt
  *  - the CSS gradient underneath is the fallback when WebGL is missing
  *
+ * Visitors: with `pins`, the latest marks from the visitors' book stand on
+ * the map as small hills of their own, each with a pin that shows the mark on
+ * hover or tap. Without WebGL the pins still show, as plain dots.
+ *
  * Motion: the field drifts and slowly re-forms on its own. A mouse (or a
  * finger) raises the ground under it and eases back when it leaves.
  * Scrolling moves the terrain a little slower than the page.
@@ -24,8 +28,10 @@ interface Props {
   /** Optional; the home page leaves it out so only the town is named. */
   coords?: string;
   timeZone: string;
+  /** Show the visitors' book's latest marks on the map. */
+  pins?: boolean;
 }
-const { class: className, place, coords, timeZone } = Astro.props;
+const { class: className, place, coords, timeZone, pins } = Astro.props;
 ---
 
 <div class:list={["field", className]} data-contour data-tz={timeZone}>
@@ -38,6 +44,7 @@ const { class: className, place, coords, timeZone } = Astro.props;
     </span>
   </div>
   <slot />
+  {pins && <div class="pins" data-pins role="group" aria-label="Marks from the visitors' book"></div>}
 </div>
 
 <style>
@@ -127,6 +134,130 @@ const { class: className, place, coords, timeZone } = Astro.props;
     display: none;
   }
 
+  /*
+   * Visitors' pins. The shader raises a small hill under each; the button is
+   * the dot on top, with a bigger hit area, and holds the mark's tag.
+   */
+  .pins {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .pins :global(.pin) {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    pointer-events: auto;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.8s ease calc(var(--n) * 70ms);
+  }
+
+  .pins.on :global(.pin) {
+    opacity: 1;
+  }
+
+  .pins :global(.pin)::before {
+    content: "";
+    position: absolute;
+    inset: 11px;
+    border-radius: 50%;
+    background: rgb(236 233 224 / 0.75);
+    box-shadow: 0 0 0 3px rgb(15 16 13 / 0.7);
+    transition: background 0.2s, transform 0.2s;
+  }
+
+  .pins :global(.pin:hover)::before,
+  .pins :global(.pin:focus-visible)::before,
+  .pins :global(.pin.open)::before {
+    background: var(--accent);
+    transform: scale(1.35);
+  }
+
+  .pins :global(.pin:focus-visible) {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* The mark itself, beside the pin: a drawing or a line, then who left it. */
+  .pins :global(.pin-tag) {
+    position: absolute;
+    top: 50%;
+    left: 30px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: max-content;
+    max-width: 200px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: rgb(21 22 15 / 0.92);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    color: var(--ink);
+    text-align: left;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-4px, -50%);
+    transition: opacity 0.18s, transform 0.18s, visibility 0s 0.18s;
+    pointer-events: none;
+  }
+
+  .pins :global(.pin.left .pin-tag) {
+    left: auto;
+    right: 30px;
+    transform: translate(4px, -50%);
+  }
+
+  .pins :global(.pin:hover .pin-tag),
+  .pins :global(.pin:focus-visible .pin-tag),
+  .pins :global(.pin.open .pin-tag) {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(0, -50%);
+    transition: opacity 0.18s, transform 0.18s;
+  }
+
+  .pins :global(.pin-note) {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 15px;
+    line-height: 1.35;
+  }
+
+  .pins :global(.pin-draw) {
+    width: 64px;
+    height: 64px;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 28;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pins :global(.pin-who) {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pins :global(.pin),
+    .pins :global(.pin-tag) {
+      transition: none;
+    }
+  }
+
   @media (min-width: 900px) {
     .mark::before {
       right: auto;
@@ -144,6 +275,8 @@ const { class: className, place, coords, timeZone } = Astro.props;
 </style>
 
 <script>
+  import { api } from "~/utils/api";
+
   // One shader, two dialects: WebGL2 where it exists, WebGL1 everywhere
   // else (older Android GPUs, some Linux drivers), like the old site.
   const VS2 = `#version 300 es
@@ -168,6 +301,8 @@ uniform vec2 uRes; uniform float uTime; uniform vec3 uAccent; uniform float uDpr
 uniform vec2 uMouse; uniform float uPull; uniform vec2 uMark; uniform float uScroll;
 // 1 when the visitor asked for reduced motion: drift only, nothing pulses
 uniform float uCalm;
+// visitors' marks: where each stands, how many there are, and how far they've risen
+uniform vec2 uPins[12]; uniform float uPinN; uniform float uPinA;
 const vec3 BG = vec3(15., 16., 13.) / 255.;
 const vec3 INK = vec3(236., 233., 224.) / 255.;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -194,6 +329,12 @@ void main(){
   h += .30 * exp(-bd * bd * 38.);
   // a slow signal travelling out from it, bending the nearest lines
   h += .012 * (1. - uCalm) * sin(bd * 62. - t * 1.4) * exp(-bd * 5.);
+  // each visitor's mark is a small hill of its own
+  for (int i = 0; i < 12; i++) {
+    if (float(i) >= uPinN) break;
+    vec2 dp = p - uPins[i];
+    h += .1 * uPinA * exp(-dot(dp, dp) * 650.);
+  }
   // the pointer raises the ground under it
   vec2 d = p - uMouse; h += .2 * uPull * exp(-38. * dot(d, d));
   float x = h * 15.;
@@ -221,7 +362,96 @@ void main(){
   FRAG = vec4(c, 1.);
 }`;
 
-  const UNIFORMS = ["uRes", "uTime", "uAccent", "uDpr", "uMouse", "uPull", "uMark", "uScroll", "uCalm"] as const;
+  const UNIFORMS = ["uRes", "uTime", "uAccent", "uDpr", "uMouse", "uPull", "uMark", "uScroll", "uCalm", "uPinN", "uPinA"] as const;
+  const MAX_PINS = 12;
+
+  type Mark = {
+    id: number;
+    kind: "draw" | "text";
+    strokes: number[][] | null;
+    text: string | null;
+    name: string | null;
+    place: string | null;
+  };
+
+  /** A small seeded random, so a mark stands in the same spot on every visit. */
+  function seeded(seed: number) {
+    let a = (seed * 2654435761) >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /**
+   * Where each mark stands, as shares of the hero. Kept to open ground: away
+   * from the text (bottom-left, or the lower half on a phone), from the
+   * town and its tag, and from each other.
+   */
+  function spots(ids: number[], w: number, h: number, town: [number, number]) {
+    const phone = w < 900;
+    const box = phone ? { x0: 0.08, x1: 0.92, y0: 0.12, y1: 0.4 } : { x0: 0.5, x1: 0.95, y0: 0.14, y1: 0.72 };
+    // the town's tag sits left of it on a phone, right of it on wide screens
+    const tag = phone
+      ? { x0: town[0] - 170 / w, x1: town[0], y0: town[1] - 26 / h, y1: town[1] + 26 / h }
+      : { x0: town[0], x1: town[0] + 200 / w, y0: town[1] - 26 / h, y1: town[1] + 26 / h };
+    const dist = (a: [number, number], b: [number, number]) => Math.hypot(((a[0] - b[0]) * w) / h, a[1] - b[1]);
+    const out: [number, number][] = [];
+    for (const id of ids) {
+      const r = seeded(id);
+      let best: [number, number] = [0, 0];
+      for (let k = 0; k < 40; k++) {
+        const c: [number, number] = [box.x0 + r() * (box.x1 - box.x0), box.y0 + r() * (box.y1 - box.y0)];
+        best = c;
+        const inTag = c[0] > tag.x0 && c[0] < tag.x1 && c[1] > tag.y0 && c[1] < tag.y1;
+        if (!inTag && dist(c, town) > 0.1 && out.every((o) => dist(c, o) > 0.075)) break;
+      }
+      out.push(best);
+    }
+    return out;
+  }
+
+  /** The pin's button and its tag. Text goes in as text, never as HTML. */
+  function pinFor(m: Mark, n: number) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pin";
+    b.style.setProperty("--n", String(n));
+    const who = [m.name, m.place].filter(Boolean).join(", ");
+    b.setAttribute("aria-label", `${m.kind === "draw" ? "A drawing" : "A note"}${who ? ` from ${who}` : ""}`);
+    const tag = document.createElement("span");
+    tag.className = "pin-tag";
+    if (m.kind === "draw" && m.strokes) {
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 1000 1000");
+      svg.setAttribute("class", "pin-draw");
+      svg.setAttribute("aria-hidden", "true");
+      for (const st of m.strokes) {
+        const path = document.createElementNS(NS, "path");
+        let d = `M${st[0]} ${st[1]}`;
+        for (let i = 2; i < st.length; i += 2) d += `L${st[i]} ${st[i + 1]}`;
+        if (st.length === 2) d += "l0.1 0";
+        path.setAttribute("d", d);
+        svg.append(path);
+      }
+      tag.append(svg);
+    } else if (m.text) {
+      const note = document.createElement("span");
+      note.className = "pin-note";
+      note.textContent = `“${m.text}”`;
+      if (/[\u0980-\u09FF]/.test(m.text)) note.lang = "bn";
+      tag.append(note);
+    }
+    const line = document.createElement("span");
+    line.className = "pin-who";
+    line.textContent = who || "unsigned";
+    tag.append(line);
+    b.append(tag);
+    return b;
+  }
 
   function accentRGB(el: Element): [number, number, number] {
     const v = getComputedStyle(el).getPropertyValue("--accent").trim() || "#e0a845";
@@ -270,6 +500,9 @@ void main(){
   function mount(root: HTMLElement) {
     startClock(root);
     const report = debugPanel(root);
+    const pins = setupPins(root, () => (dirty = true));
+    // set by the WebGL part below, if there is one
+    let dirty = true;
 
     const canvas = root.querySelector("canvas")!;
     const opts: WebGLContextAttributes = { antialias: false, alpha: false, powerPreference: "low-power" };
@@ -288,6 +521,7 @@ void main(){
     }
 
     let U = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
+    let uPins: WebGLUniformLocation | null = null;
 
     /** Compile, link and upload everything. Run again after a lost context. */
     const setup = () => {
@@ -321,6 +555,7 @@ void main(){
       }
       g.useProgram(prog);
       U = Object.fromEntries(UNIFORMS.map((n) => [n, g.getUniformLocation(prog, n)])) as typeof U;
+      uPins = g.getUniformLocation(prog, "uPins[0]");
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
       g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
       g.enableVertexAttribArray(0);
@@ -358,7 +593,6 @@ void main(){
     let slow = 0;
     let w = 1, h = 1; // CSS px
     let visible = true;
-    let dirty = true;
     let t = 0;
     let lastDraw = 0;
     let draws = 0;
@@ -373,6 +607,8 @@ void main(){
     const mouse = [0.5, 0.5], target = [0.5, 0.5];
     let pull = 0, pullTarget = 0;
     let scroll = 0;
+    // how far the visitors' hills have risen: 0 until their marks load
+    let pinA = 0;
 
     const resize = () => {
       const r = root.getBoundingClientRect();
@@ -434,6 +670,9 @@ void main(){
       g.uniform2f(U.uMark, mark[0], mark[1]);
       g.uniform1f(U.uScroll, scroll);
       g.uniform1f(U.uCalm, calmNow ? 1 : 0);
+      g.uniform2fv(uPins, pins.shader(w, h));
+      g.uniform1f(U.uPinN, pins.count());
+      g.uniform1f(U.uPinA, pinA);
       g.drawArrays(g.TRIANGLES, 0, 3);
       draws++;
     };
@@ -446,7 +685,7 @@ void main(){
       }
       const isStill = still();
       calmNow = calm();
-      if (isStill && speed === 0 && !dirty) return;
+      if (isStill && speed === 0 && !dirty && (pinA === 1 || !pins.count())) return;
       const since = now - lastDraw;
       // a slow drift doesn't need 30 frames a second
       if (lastDraw && since < 1000 / (calmNow ? 15 : 30) - 2) return;
@@ -470,6 +709,10 @@ void main(){
       // A fixed, pleasant frame rather than t = 0.
       if (isStill && t === 0) t = 12;
       t += dt * speed;
+      if (pins.count()) {
+        pinA = speed ? ease(pinA, 1, 1.5, dt) : 1;
+        if (pinA > 0.995) pinA = 1;
+      }
       if (isStill) {
         // settle with the field rather than snapping
         pull = speed ? ease(pull, 0, 3, dt) : 0;
@@ -509,6 +752,77 @@ void main(){
 
     resize();
     requestAnimationFrame(frame);
+  }
+
+  /**
+   * The visitors' pins: fetched once the page is idle, placed on every resize
+   * (with or without WebGL). `shader` gives the same spots in the shader's
+   * units: x by the hero's height, y from the bottom.
+   */
+  function setupPins(root: HTMLElement, changed: () => void) {
+    const box = root.querySelector<HTMLElement>("[data-pins]");
+    let marks: Mark[] = [];
+    let buttons: HTMLButtonElement[] = [];
+    let at: [number, number][] = [];
+    const flat = new Float32Array(MAX_PINS * 2);
+
+    const place = () => {
+      if (!marks.length) return;
+      const r = root.getBoundingClientRect();
+      const cs = getComputedStyle(root);
+      const town: [number, number] = [
+        parseFloat(cs.getPropertyValue("--mx")) / 100 || 0.8,
+        parseFloat(cs.getPropertyValue("--my")) / 100 || 0.34,
+      ];
+      at = spots(marks.map((m) => m.id), Math.max(1, r.width), Math.max(1, r.height), town);
+      buttons.forEach((b, i) => {
+        b.style.left = `${at[i][0] * 100}%`;
+        b.style.top = `${at[i][1] * 100}%`;
+        b.classList.toggle("left", at[i][0] > 0.72);
+      });
+      changed();
+    };
+
+    if (box) {
+      const load = async () => {
+        try {
+          const res = await api<{ marks: Mark[]; total: number }>(`/api/marks?limit=${MAX_PINS}`);
+          marks = res.marks.slice(0, MAX_PINS);
+        } catch {
+          return; // no book today, no pins
+        }
+        if (!marks.length) return;
+        buttons = marks.map(pinFor);
+        box.append(...buttons);
+        // a tap opens one tag at a time; a tap elsewhere closes it
+        box.addEventListener("click", (e) => {
+          const pin = (e.target as Element).closest<HTMLButtonElement>(".pin");
+          buttons.forEach((b) => b !== pin && b.classList.remove("open"));
+          pin?.classList.toggle("open");
+        });
+        document.addEventListener("click", (e) => {
+          if (!(e.target as Element).closest?.(".pin")) buttons.forEach((b) => b.classList.remove("open"));
+        });
+        const n = root.querySelector<HTMLElement>("[data-pin-count]");
+        if (n) n.textContent = ` and ${marks.length} visitor${marks.length === 1 ? "" : "s"}`;
+        place();
+        new ResizeObserver(place).observe(root);
+        requestAnimationFrame(() => box.classList.add("on"));
+      };
+      const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1200));
+      idle(() => void load());
+    }
+
+    return {
+      count: () => Math.min(at.length, MAX_PINS),
+      shader(w: number, h: number) {
+        at.forEach((p, i) => {
+          flat[i * 2] = (p[0] * w) / h;
+          flat[i * 2 + 1] = 1 - p[1];
+        });
+        return flat;
+      },
+    };
   }
 
   document.querySelectorAll<HTMLElement>("[data-contour]").forEach(mount);

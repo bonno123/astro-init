@@ -4,21 +4,10 @@ import ContourField from "~/components/quiet/ContourField.astro";
 import Section from "~/components/quiet/Section.astro";
 import Footer from "~/components/quiet/Footer.astro";
 import Broadcast from "~/components/quiet/Broadcast.astro";
-import SayHi from "~/components/quiet/SayHi.vue";
 import VisitorsBook from "~/components/quiet/VisitorsBook.vue";
-import {
-  site,
-  currently,
-  visibleMoney as vm,
-  bardhamanConnect as bc,
-  soFar,
-  sketches,
-  declared,
-} from "~/data/home";
+import { site, visibleMoney as vm } from "~/data/home";
 import { essays, minutes, monthYear } from "~/utils/writing";
 
-const currentlyText = site.openToWork ? `${currently.openLine} ${currently.text}` : currently.text;
-const [before, after] = currentlyText.split("{bc}");
 const posts = await essays();
 const [latest, ...older] = posts;
 ---
@@ -26,15 +15,15 @@ const [latest, ...older] = posts;
 <QuietLayout
   bare
   title={`${site.name} · ${site.role.toLowerCase()}`}
-  metaDescription={`${site.name} makes websites and apps from Bardhaman, West Bengal. Since 2021, mostly for VisibleMoney, on the idea that trust should come with evidence.`}
+  metaDescription={`${site.name} makes websites and apps. Lately ${vm.name}: ${vm.quote.toLowerCase()}`}
 >
-  <ContourField class="hero" place={site.place} timeZone={site.timeZone}>
+  <ContourField class="hero" place={site.place} timeZone={site.timeZone} pins>
     <header class="top">
       <a href="/" class="mono home" aria-current="page">{site.domain}</a>
       <nav aria-label="Sections" class="nav">
-        <a href="#work">work</a>
+        <a href="#visiblemoney">visiblemoney</a>
         {latest && <a href="#writing">writing</a>}
-        <a href="#say-hi">say hi</a>
+        <a href="#book">visitors' book</a>
       </nav>
       <div class="switches">
         <!-- Plays a broadcast on demand (src/broadcast/replay.ts). Hidden until its script says there's one. -->
@@ -50,77 +39,48 @@ const [latest, ...older] = posts;
       <p class="tagline"><span class="bn" lang="bn">{site.tagline.bn}</span>{site.tagline.rest}</p>
       <div class="intro-foot">
         {site.openToWork && (
-          <a class="avail" href="#say-hi" data-say-hi><span class="dot" aria-hidden="true"></span>open to new work <span aria-hidden="true">→</span></a>
+          <a class="avail" href={`mailto:${site.email}`} data-say-hi><span class="dot" aria-hidden="true"></span>open to work</a>
         )}
-        <p class="meta fig">fig. 0 — {site.place}, in contour lines</p>
+        <p class="meta fig">fig. 0 — {site.place}<span data-pin-count></span>, in contour lines</p>
       </div>
     </div>
   </ContourField>
 
   <main id="main">
-    <Section label="Now" note={currently.month.toLowerCase()}>
-      <p class="big">{before}{after !== undefined && <span class="accent">Bardhaman Connect</span>}{after}</p>
-    </Section>
-
-    <Section id="work" label="Work" note={vm.years}>
-      <div class="title">
-        <h3>{vm.name}</h3>
-        <a class="quote accent" href={vm.site} rel="noopener" target="_blank" title="visiblemoney.org">“{vm.quote}”</a>
-      </div>
-      <p class="body-text">{vm.body}</p>
-
-      <figure class="levels" aria-label="Who can look at a declaration">
-        <figcaption class="label">Who can look</figcaption>
-        <ol>
+    <!--
+      VisibleMoney as a banner ad, not a job: the product, one button, and a
+      line of small print saying I build it.
+    -->
+    <aside id="visiblemoney" class="ad-wrap" aria-label={`${vm.name}, an advertisement`}>
+      <div class="ad" data-ad data-layout={vm.chipLayout}>
+        <p class="ad-top meta">
+          <span class="ad-tag">ad</span>
+          <!-- Its own view and click counts (cloudflare/ads.js), once they load. -->
+          <span class="ad-stats" data-ad-stats hidden></span>
+        </p>
+        <div class="ad-copy">
+          <p class="ad-name">{vm.name}</p>
+          <a class="ad-quote" href={vm.site} rel="noopener" target="_blank" data-ad-click>“{vm.quote}”</a>
+          <p class="ad-pitch">{vm.pitch}</p>
+        </div>
+        <ol class="levels" data-levels aria-label="Who can look at what you declare, least to most open">
           {vm.levels.map((l, i) => (
-            <li class={`tone-${l.tone}`} style={`--i: ${i}`}>
-              <span class="chip">{l.chip}</span>
-              <span class="meta">{l.line}</span>
-            </li>
+            <li class={`chip tone-${l.tone}`} style={`--i: ${i}`}>{l.chip}</li>
           ))}
         </ol>
-      </figure>
-
-      <div class:list={["around", { "no-year": !vm.around.some((r) => r.year) }]}>
-        <span class="label">Around it</span>
-        {vm.around.map((r) => (
-          <a class="around-row" href={vm.books} rel="noopener" target="_blank" title="read it at visiblemoney.org">
-            {vm.around.some((r) => r.year) && <span class="meta">{r.year}</span>}
-            <span class="around-name">{r.name}</span>
-            <span class="around-line">{r.line}</span>
-            {r.role && <span class="meta around-role">{r.role}</span>}
-          </a>
-        ))}
+        <div class="ad-foot">
+          <a class="ad-cta" href={vm.app.href} rel="noopener" target="_blank" data-ad-click>{vm.app.label} <span aria-hidden="true">↗</span></a>
+          <span class="meta">{vm.mine}</span>
+        </div>
       </div>
-      <div class="links">
-        <a href={vm.app.href} rel="noopener" target="_blank">{vm.app.label} ↗</a>
-      </div>
-    </Section>
-
-    <Section id="building" label="Building" note={bc.status}>
-      <h3>{bc.name}</h3>
-      <p class="body-text">{bc.body}</p>
-    </Section>
-
-    <Section id="so-far" label="So far">
-      <ol class="years">
-        {soFar.map((r) => (
-          <li>
-            <span class="meta">{r.year}</span>
-            <span>{r.line}</span>
-          </li>
-        ))}
-      </ol>
-    </Section>
+    </aside>
 
     {latest && (
-      <Section id="writing" label="Writing" note="essays, slowly">
+      <Section id="writing" label="Writing">
         <div class="writing">
           <a class="latest" href={`/writing/${latest.id}/`}>
-            <span class="meta accent">latest{latest.data.draft && " · draft"}</span>
             <span class="latest-title">{latest.data.title}</span>
-            <span class="latest-dek">{latest.data.dek}</span>
-            <span class="meta">{monthYear(latest.data.date)} · {minutes(latest)} min · read →</span>
+            <span class="meta">{latest.data.draft ? "draft" : monthYear(latest.data.date)} · {minutes(latest)} min →</span>
           </a>
           {older.length > 0 && (
             <div class="essay-list">
@@ -136,48 +96,6 @@ const [latest, ...older] = posts;
       </Section>
     )}
 
-    {site.showSketches && (
-      <Section label="Sketches" note="as they are">
-        <ul class="index">
-          {sketches.map((m) => (
-            <li class="index-row">
-              <span class="meta">{m.year}</span>
-              <span class="index-name">{m.name}</span>
-              <span class="index-line">{m.line}</span>
-            </li>
-          ))}
-        </ul>
-      </Section>
-    )}
-
-    <Section id="declared" label="Declared">
-      <div class="declared">
-        <dl class="kv">
-          {declared.map((d) => (
-            <div>
-              <dt class="meta">{d.k}</dt>
-              <dd>
-                {d.v}
-                {d.links?.map((l, i) => (
-                  <>{(i > 0 || d.v) && " · "}<a href={l.href} rel="noopener" target="_blank">{l.label} ↗</a></>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </Section>
-
-    <Section id="say-hi" label="Say hi">
-      <SayHi
-        client:idle
-        contactEmail={site.email}
-        place={site.place}
-        timeZone={site.timeZone}
-        replyWithinDays={site.replyWithinDays}
-      />
-    </Section>
-
     <Section id="book" label="Visitors' book" note="leave a mark ✎" last>
       <VisitorsBook client:visible={{ rootMargin: "400px" }} />
     </Section>
@@ -185,9 +103,9 @@ const [latest, ...older] = posts;
 
   <!-- Phone-only section links. Shown once the hero is gone, hidden at the footer. -->
   <nav class="dock" aria-label="Jump to" data-dock hidden>
-    <a href="#work">work</a>
-    {latest ? <a href="#writing">writing</a> : <a href="#building">building</a>}
-    <a href="#say-hi" data-say-hi class="hi"><span class="dot" aria-hidden="true"></span>say hi</a>
+    <a href="#visiblemoney">visiblemoney</a>
+    {latest && <a href="#writing">writing</a>}
+    <a href="#book">book</a>
   </nav>
 
   <Footer />
@@ -195,6 +113,91 @@ const [latest, ...older] = posts;
 </QuietLayout>
 
 <script>
+  import { API_BASE } from "~/utils/api";
+
+  /* ---------- the VisibleMoney banner ---------- */
+  const ad = document.querySelector<HTMLElement>("[data-ad]");
+  if (ad) {
+    // Try a chip layout without changing home.ts: ?chips=stairs|grid|scale
+    const want = new URLSearchParams(location.search).get("chips");
+    if (want && ["stairs", "grid", "scale"].includes(want)) ad.dataset.layout = want;
+
+    // The chips light up one by one as the banner comes up the screen, and go
+    // out again if it goes back down. Lit from the start when the visitor
+    // asked for reduced motion or quiet mode.
+    const levels = ad.querySelector<HTMLElement>("[data-levels]")!;
+    const chips = [...levels.children] as HTMLElement[];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const still = () => reduced.matches || document.documentElement.hasAttribute("data-quiet");
+    let raf = 0;
+    const light = () => {
+      raf = 0;
+      const vh = window.innerHeight;
+      const top = levels.getBoundingClientRect().top;
+      // from the list's top at 92% of the screen's height (none lit) to 50% (all lit)
+      const p = still() ? 1 : Math.min(1, Math.max(0, (vh * 0.92 - top) / (vh * 0.42)));
+      const lit = Math.ceil(p * chips.length - 1e-6);
+      chips.forEach((c, i) => c.classList.toggle("lit", i < lit));
+      levels.style.setProperty("--p", String(Math.max(0, lit - 1) / (chips.length - 1)));
+    };
+    const queue = () => (raf ||= requestAnimationFrame(light));
+    levels.classList.add("dim");
+    light();
+    addEventListener("scroll", queue, { passive: true });
+    addEventListener("resize", queue);
+    reduced.addEventListener("change", queue);
+    document.addEventListener("quietchange", queue);
+
+    // Its own counts. A view is sent once the banner has been half on screen
+    // for a second; a click when a link in it is opened. The server counts
+    // each visitor once a day. Plain-text bodies, so no preflight.
+    const stats = ad.querySelector<HTMLElement>("[data-ad-stats]")!;
+    const num = new Intl.NumberFormat("en");
+    const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${num.format(n)} times`);
+    const show = (views: number, clicks: number) => {
+      stats.textContent = `seen ${times(views)} · ${clicks ? `clicked ${times(clicks)}` : "no clicks yet"}`;
+      stats.hidden = false;
+    };
+    type Counts = { views: number; clicks: number; counted?: boolean };
+    const send = (kind: "view" | "click") =>
+      fetch(`${API_BASE}/api/ad`, { method: "POST", body: JSON.stringify({ kind }), keepalive: kind === "click" }).then(
+        (r) => (r.ok ? (r.json() as Promise<Counts>) : Promise.reject(r.status)),
+      );
+
+    let timer = 0;
+    const seen = new IntersectionObserver(
+      ([e]) => {
+        clearTimeout(timer);
+        if (!e.isIntersecting) return;
+        timer = window.setTimeout(() => {
+          seen.disconnect();
+          send("view")
+            .then((c) => {
+              if (!c.counted || still()) return show(c.views, c.clicks);
+              // show the count without this visit, then tick it up
+              show(Math.max(0, c.views - 1), c.clicks);
+              setTimeout(() => {
+                show(c.views, c.clicks);
+                stats.classList.add("bump");
+              }, 900);
+            })
+            .catch(() => {}); // no counts today; the banner is the same without them
+        }, 1000);
+      },
+      { threshold: 0.5 },
+    );
+    seen.observe(ad);
+
+    ad.querySelectorAll("[data-ad-click]").forEach((a) =>
+      a.addEventListener("click", () => {
+        send("click")
+          .then((c) => !stats.hidden && show(c.views, c.clicks))
+          .catch(() => {});
+      }),
+    );
+  }
+
+  /* ---------- phone dock ---------- */
   const dock = document.querySelector<HTMLElement>("[data-dock]");
   const hero = document.querySelector(".field.hero");
   const foot = document.querySelector("footer");
@@ -425,29 +428,25 @@ const [latest, ...older] = posts;
     gap: 12px 24px;
   }
 
+  /* A quiet line, not a button: a small dot and the words, linking to email. */
   .avail {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    min-height: 36px;
-    padding: 0 16px;
-    border: 1px solid var(--line-strong);
-    border-radius: 18px;
-    background: rgb(15 16 13 / 0.6);
+    gap: 8px;
+    min-height: 32px;
     font-family: var(--font-mono);
     font-size: 12px;
-    color: var(--ink);
+    color: var(--muted);
     text-decoration: none;
   }
 
   .avail:hover {
-    border-color: var(--accent);
     color: var(--accent);
   }
 
   .dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--accent);
     box-shadow: 0 0 0 0 rgb(224 168 69 / 0.5);
@@ -475,58 +474,350 @@ const [latest, ...older] = posts;
     letter-spacing: 0.04em;
   }
 
-  .big {
-    max-width: 36ch;
-    font-size: clamp(20px, 2.2vw, 26px);
-    line-height: 1.4;
-    font-weight: 300;
+  /*
+   * VisibleMoney as a banner ad: a framed card with a small "ad" tag and its
+   * own counts, the product's status chips as the picture, and one button.
+   * The only word about me is the small print beside the button.
+   */
+  .ad-wrap {
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: 56px var(--pad);
+    border-bottom: 1px solid var(--line);
   }
 
-  h3 {
-    margin: 0;
-    font-size: clamp(30px, 3.4vw, 44px);
-    line-height: 1.05;
-    font-weight: 400;
-    letter-spacing: -0.02em;
+  @media (min-width: 900px) {
+    .ad-wrap {
+      padding-block: 96px;
+    }
   }
 
-  .title {
+  .ad {
+    display: grid;
+    grid-template-areas: "top" "copy" "levels" "foot";
+    gap: 28px;
+    padding: 20px 24px 26px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgb(224 168 69 / 0.08), transparent 55%),
+      rgb(236 233 224 / 0.02);
+  }
+
+  @media (min-width: 900px) {
+    .ad {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-areas: "top top" "copy levels" "foot levels";
+      align-items: center;
+      gap: 32px 56px;
+      padding: 24px 48px 40px;
+    }
+
+    .ad[data-layout="scale"] {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "top top" "copy foot" "levels levels";
+      align-items: end;
+      row-gap: 40px;
+    }
+  }
+
+  .ad-top {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 20px;
+    font-size: 11px;
+  }
+
+  .ad-tag {
+    padding: 1px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .ad-stats[hidden] {
+    display: none;
+  }
+
+  .ad-stats {
+    animation: stats-in 0.6s ease;
+  }
+
+  /* the visitor's own view, counted: the number ticks and glows once */
+  .ad-stats.bump {
+    animation: stats-bump 1.4s ease;
+  }
+
+  @keyframes stats-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes stats-bump {
+    0%,
+    30% {
+      color: var(--accent);
+    }
+  }
+
+  .ad-copy {
+    grid-area: copy;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    align-items: flex-start;
+    gap: 10px;
   }
 
-  .quote {
+  .ad-name {
+    font-size: clamp(34px, 4.2vw, 56px);
+    line-height: 1;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+
+  .ad-quote {
     font-family: var(--font-serif);
     font-style: italic;
-    font-size: 17px;
-    align-self: flex-start;
+    font-size: clamp(19px, 1.9vw, 24px);
+    color: var(--accent);
     text-decoration: underline dotted transparent;
     text-underline-offset: 4px;
     transition: text-decoration-color 0.2s;
   }
 
-  /* The quote is the link to their site: no arrow, a dotted line on hover. */
-  .quote:hover,
-  .quote:focus-visible {
+  .ad-quote:hover,
+  .ad-quote:focus-visible {
     text-decoration-color: currentColor;
   }
 
-  .body-text {
-    max-width: 62ch;
-    font-size: 16px;
-    line-height: 1.6;
-    color: var(--ink-body);
+  .ad-pitch {
+    margin-top: 6px;
+    font-size: 15px;
+    color: var(--ink-soft);
+  }
+
+  .ad-foot {
+    grid-area: foot;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+  }
+
+  .ad-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: filter 0.2s;
+  }
+
+  .ad-cta:hover,
+  .ad-cta:focus-visible {
+    filter: brightness(1.1);
+  }
+
+  /*
+   * Their four transparency levels as the app's status chips: the app's pill
+   * (2em, 12px/500, a tint of the colour with the colour as ink), turned for a
+   * dark page. With JavaScript they start unlit, as plain outlines, and light
+   * up one by one as the banner scrolls into view (`.dim` and `.lit`, set by
+   * the script below), least open first.
+   */
+  .levels {
+    grid-area: levels;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    --p: 1;
+  }
+
+  .tone-negative { --hue: 0 72% 62%; --tone-ink: hsl(0 80% 76%); }
+  .tone-warning { --hue: 44 88% 58%; --tone-ink: hsl(44 90% 68%); }
+  .tone-info { --hue: 213 88% 58%; --tone-ink: hsl(213 90% 78%); }
+  .tone-positive { --hue: 135 55% 46%; --tone-ink: hsl(135 50% 70%); }
+
+  .chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 2em;
+    padding: 0.1em 0.75em;
+    border-radius: 1em;
+    border: 1px solid transparent;
+    /* opaque underneath, so the scale's line doesn't show through */
+    background-color: var(--bg-raised);
+    background-image: linear-gradient(hsl(var(--hue) / 0.14), hsl(var(--hue) / 0.14));
+    color: var(--tone-ink);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      border-color 0.35s ease,
+      color 0.35s ease,
+      opacity 0.35s ease,
+      transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .levels.dim .chip:not(.lit) {
+    background-image: none;
+    border-color: var(--line-strong);
+    color: var(--muted);
+    opacity: 0.5;
+    transform: translateX(-6px);
+  }
+
+  .ad:hover .levels:not(.dim) .chip,
+  .ad:hover .chip.lit {
+    border-color: hsl(var(--hue) / 0.5);
+  }
+
+  /* stairs: a rising staircase, closed at the bottom, open at the top */
+  [data-layout="stairs"] .levels {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  [data-layout="stairs"] .chip {
+    margin-left: calc(var(--i) * 26px);
+  }
+
+  [data-layout="stairs"] .levels.dim .chip:not(.lit) {
+    transform: translateY(6px);
   }
 
   @media (min-width: 900px) {
-    .body-text {
-      font-size: 17px;
+    [data-layout="stairs"] .chip {
+      margin-left: calc(var(--i) * 40px);
     }
   }
 
-  .body-text.small {
-    font-size: 15px;
+  /* grid: two by two, the chips the same width */
+  [data-layout="grid"] .levels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    max-width: 380px;
+  }
+
+  [data-layout="grid"] .chip {
+    justify-content: center;
+  }
+
+  [data-layout="grid"] .levels.dim .chip:not(.lit) {
+    transform: scale(0.96);
+  }
+
+  /* scale: a line from closed to open, filling in the accent as it lights.
+     A column with the line down its left on a phone; a row from 900px. */
+  [data-layout="scale"] .levels {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding-left: 22px;
+  }
+
+  [data-layout="scale"] .levels::before,
+  [data-layout="scale"] .levels::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 1em;
+    width: 1px;
+    height: calc(100% - 2em);
+    background: var(--line-strong);
+  }
+
+  [data-layout="scale"] .levels::after {
+    background: var(--accent);
+    transform-origin: top;
+    transform: scaleY(var(--p));
+    transition: transform 0.45s ease;
+  }
+
+  /* above the line, which is drawn by the list's own ::before and ::after */
+  [data-layout="scale"] .chip {
+    z-index: 1;
+  }
+
+  [data-layout="scale"] .chip::before {
+    content: "";
+    position: absolute;
+    left: -21px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    margin-top: -4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--bg-raised);
+    transition: background 0.35s, border-color 0.35s;
+  }
+
+  [data-layout="scale"] .levels:not(.dim) .chip::before,
+  [data-layout="scale"] .chip.lit::before {
+    border-color: transparent;
+    background: var(--tone-ink);
+  }
+
+  @media (min-width: 900px) {
+    [data-layout="scale"] .levels {
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      padding-left: 0;
+    }
+
+    [data-layout="scale"] .levels::before,
+    [data-layout="scale"] .levels::after {
+      left: 0;
+      top: 50%;
+      width: 100%;
+      height: 1px;
+    }
+
+    [data-layout="scale"] .levels::after {
+      transform-origin: left;
+      transform: scaleX(var(--p));
+    }
+
+    [data-layout="scale"] .chip::before {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chip,
+    .ad-cta,
+    [data-layout="scale"] .levels::after {
+      transition: none;
+    }
+
+    .levels.dim .chip:not(.lit) {
+      transform: none;
+    }
+
+    .ad-stats,
+    .ad-stats.bump {
+      animation: none;
+    }
   }
 
   .writing {
@@ -553,15 +844,6 @@ const [latest, ...older] = posts;
     font-size: clamp(28px, 3vw, 38px);
     line-height: 1.12;
     color: var(--ink);
-  }
-
-  .latest-dek {
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-size: 18px;
-    line-height: 1.5;
-    font-weight: 300;
-    color: var(--ink-body);
   }
 
   .latest:hover .latest-title {
@@ -597,268 +879,6 @@ const [latest, ...older] = posts;
     color: var(--accent);
   }
 
-  .years {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    font-size: 16px;
-    color: var(--ink-body);
-  }
-
-  .years li {
-    display: grid;
-    grid-template-columns: 56px minmax(0, 1fr);
-    column-gap: 20px;
-    align-items: baseline;
-  }
-
-  .years li:last-child {
-    color: var(--muted);
-  }
-
-  /*
-   * Their four transparency levels as the app's status chips: the app's pill
-   * (2em, 12px/500, a tint of the colour with the colour as ink), turned for a
-   * dark page and without the icons. Under each chip the plain words sit where
-   * the app's table puts "147 records". On hover the chips take the app's
-   * bordered look, one after another, left to right.
-   */
-  .levels {
-    margin: 6px 0 16px;
-    max-width: 62ch;
-  }
-
-  .levels .label {
-    font-size: 10px;
-    display: block;
-    padding-bottom: 12px;
-  }
-
-  .levels ol {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 16px 22px;
-  }
-
-  .levels li {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 7px;
-  }
-
-  /* The app's four chip colours, darkened to sit on --bg. */
-  .tone-negative { --hue: 0 72% 62%; --tone-ink: hsl(0 80% 76%); }
-  .tone-warning { --hue: 44 88% 58%; --tone-ink: hsl(44 90% 68%); }
-  .tone-info { --hue: 213 88% 58%; --tone-ink: hsl(213 90% 78%); }
-  .tone-positive { --hue: 135 55% 46%; --tone-ink: hsl(135 50% 70%); }
-
-  .levels .chip {
-    display: inline-flex;
-    align-items: center;
-    height: 2em;
-    padding: 0.1em 0.75em;
-    border-radius: 1em;
-    border: 1px solid transparent;
-    background: hsl(var(--hue) / 0.14);
-    color: var(--tone-ink);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
-    transition:
-      border-color 0.4s ease calc(var(--i) * 90ms),
-      background-color 0.4s ease calc(var(--i) * 90ms);
-  }
-
-  .levels .meta {
-    transition: color 0.4s ease calc(var(--i) * 90ms);
-  }
-
-  .levels:hover .chip {
-    border-color: hsl(var(--hue) / 0.5);
-    background: hsl(var(--hue) / 0.2);
-  }
-
-  .levels:hover .meta {
-    color: var(--ink-soft);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .levels .chip,
-    .levels .meta {
-      transition: none;
-    }
-  }
-
-  .around {
-    display: flex;
-    flex-direction: column;
-    margin-top: 6px;
-  }
-
-  .around .label {
-    font-size: 10px;
-    padding-bottom: 10px;
-  }
-
-  .around-row {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
-    column-gap: 12px;
-    row-gap: 4px;
-    padding: 14px 0;
-    border-top: 1px solid var(--line);
-    align-items: baseline;
-  }
-
-  a.around-row {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .around-row:last-child {
-    border-bottom: 1px solid var(--line);
-  }
-
-  .around-name {
-    font-size: 16px;
-    transition: color 0.2s;
-  }
-
-  .around-row:hover .around-name,
-  .around-row:focus-visible .around-name {
-    color: var(--accent);
-  }
-
-  .around-line,
-  .around-role {
-    grid-column: 2;
-  }
-
-  .around-line {
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--muted);
-  }
-
-  .no-year .around-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .no-year .around-line,
-  .no-year .around-role {
-    grid-column: 1;
-  }
-
-  @media (min-width: 900px) {
-    .around-row {
-      grid-template-columns: 56px minmax(0, 1.1fr) minmax(0, 2fr) 160px;
-      column-gap: 20px;
-    }
-    .no-year .around-row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    }
-    .around-line,
-    .around-role,
-    .no-year .around-line,
-    .no-year .around-role {
-      grid-column: auto;
-    }
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 24px;
-    font-size: 14px;
-  }
-
-  .index,
-  .kv {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .index-row {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
-    column-gap: 12px;
-    row-gap: 2px;
-    padding: 14px 0;
-    border-top: 1px solid var(--line);
-    align-items: baseline;
-  }
-
-  .index-row:last-child {
-    border-bottom: 1px solid var(--line);
-  }
-
-  .index-name {
-    font-size: 16px;
-  }
-
-  .index-line {
-    grid-column: 2;
-    grid-row: 2;
-    font-size: 14px;
-    color: var(--muted);
-  }
-
-  @media (min-width: 900px) {
-    .index-row {
-      grid-template-columns: 56px minmax(0, 1fr) minmax(0, 2fr);
-      column-gap: 20px;
-    }
-    .index-line {
-      grid-column: auto;
-      grid-row: auto;
-    }
-  }
-
-  .kv > li,
-  .kv > div {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    column-gap: 16px;
-    padding: 14px 0;
-    border-top: 1px solid var(--line);
-    align-items: baseline;
-  }
-
-  .kv > :last-child {
-    border-bottom: 1px solid var(--line);
-  }
-
-  .kv dt {
-    font-size: 10px;
-    letter-spacing: 0.06em;
-  }
-
-  .kv dd {
-    margin: 0;
-  }
-
-  @media (min-width: 900px) {
-    .kv > li,
-    .kv > div {
-      grid-template-columns: 210px minmax(0, 1fr);
-      column-gap: 20px;
-    }
-  }
-
-  .declared {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
   /* ---------- phone dock ---------- */
   .dock {
     position: fixed;
@@ -908,17 +928,6 @@ const [latest, ...older] = posts;
 
   .dock a:active {
     background: rgb(236 233 224 / 0.06);
-  }
-
-  .dock .hi {
-    color: var(--accent);
-  }
-
-  .dock .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
   }
 
   @media (min-width: 900px) {
